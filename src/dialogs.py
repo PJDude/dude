@@ -30,6 +30,13 @@ from os import name as os_name
 from tkinter import Frame,Label,BooleanVar,DoubleVar,StringVar,Toplevel,Canvas,Text
 from tkinter.ttk import Button,Scrollbar,Progressbar,Checkbutton,Entry
 
+def bind_app_globals(namespace):
+    globals().update(namespace)
+
+def _translate(text):
+    translate=globals().get('STR')
+    return translate(text) if callable(translate) else text
+
 def set_geometry_by_parent(widget,parent):
     x_offset = int(parent.winfo_rootx()+0.5*(parent.winfo_width()-widget.winfo_width()))
     y_offset = int(parent.winfo_rooty()+0.5*(parent.winfo_height()-widget.winfo_height()))
@@ -57,7 +64,7 @@ class GenericDialog:
 
         widget.iconphoto(True, *icon)
 
-        widget.title(title)
+        widget.title(_translate(title))
         widget.bind('<Escape>', lambda event : self.hide() )
         widget.bind('<KeyPress-Return>', self.return_bind)
         widget.bind("<FocusIn>",lambda event : self.focusin() )
@@ -218,14 +225,14 @@ class LabelDialog(GenericDialog):
         self.label = Label(self.area_main, text='',justify='center',bg=self.bg_color)
         self.label.grid(row=0,column=0,padx=5,pady=5)
 
-        self.cancel_button=Button(self.area_buttons, text='OK', width=14, command=super().hide )
+        self.cancel_button=Button(self.area_buttons, text=_translate('OK'), width=14, command=super().hide )
         self.cancel_button.pack(side='bottom', anchor='n',padx=5,pady=5)
 
         self.focus=self.cancel_button
 
     def show(self,title='',message=''):
-        self.widget.title(title)
-        self.label.configure(text=message)
+        self.widget.title(_translate(title))
+        self.label.configure(text=_translate(message))
 
         super().show()
 
@@ -233,10 +240,10 @@ class LabelDialogQuestion(LabelDialog):
     def __init__(self,parent,icon,bg_color,pre_show=None,post_close=None,min_width=300,min_height=100,image=''):
         super().__init__(parent,icon,bg_color,pre_show,post_close,min_width,min_height)
 
-        self.cancel_button.configure(text='Cancel')
+        self.cancel_button.configure(text=_translate('Cancel'))
         self.cancel_button.pack(side='left', anchor='n',padx=5,pady=5)
 
-        self.ok_button=Button(self.area_buttons, text='OK', width=13, command=self.ok,image=image, compound='left' )
+        self.ok_button=Button(self.area_buttons, text=_translate('OK'), width=13, command=self.ok,image=image, compound='left' )
         self.ok_button.pack(side='right', anchor='n',padx=5,pady=5)
 
         self.focus=self.ok_button
@@ -263,8 +270,8 @@ class ProgressDialog(GenericDialog):
             self.prev_text[i]=''
             self.prev_image[i]=None
 
-        self.abort_button=Button(self.area_buttons, text='Abort', width=10,command=lambda : self.hide() )
-        self.abort_single_button=Button(self.area_buttons, text='Abort single file', width=10,command=lambda : self.hide() )
+        self.abort_button=Button(self.area_buttons, text=_translate('Abort'), width=10,command=lambda : self.hide() )
+        self.abort_single_button=Button(self.area_buttons, text=_translate('Abort single file'), width=10,command=lambda : self.hide() )
 
         self.abort_button.pack(side='left', anchor='w',padx=5,pady=5)
         #self.abort_single_button.pack(side='right', anchor='e',padx=5,pady=5)
@@ -324,7 +331,7 @@ class ProgressDialog(GenericDialog):
         return False
 
     def show(self,title='',wait=False, now=True):
-        self.widget.title(title)
+        self.widget.title(_translate(title))
         super().show(wait,now=now)
 
 class TextDialogInfo(GenericDialog):
@@ -367,10 +374,10 @@ class TextDialogInfo(GenericDialog):
         self.area_main.grid_rowconfigure(1, weight=1)
         self.area_main.grid_columnconfigure(0, weight=1)
 
-        self.cancel_button=Button(self.area_buttons, text='Close', width=14, command=super().hide )
+        self.cancel_button=Button(self.area_buttons, text=_translate('Close'), width=14, command=super().hide )
         self.cancel_button.pack(side='right', anchor='e',padx=2,pady=5,fill='both')
 
-        self.copy_button=Button(self.area_buttons, text='Copy', width=14, command=self.clip_copy_message )
+        self.copy_button=Button(self.area_buttons, text=_translate('Copy'), width=14, command=self.clip_copy_message )
         self.copy_button.pack(side='right', anchor='w',padx=2,pady=5,fill='both')
 
         self.find_next_butt=Button(self.area_mark, command=lambda : self.find_next_prev(1), width=1)
@@ -385,7 +392,7 @@ class TextDialogInfo(GenericDialog):
         self.find_prev_butt.pack(side='right', anchor='w',padx=2,pady=5,fill='both')
 
         self.find_cs_var=BooleanVar()
-        self.find_cs=Checkbutton(self.area_mark,text='C.S.',variable=self.find_cs_var, command=lambda : self.find_key_binding() )
+        self.find_cs=Checkbutton(self.area_mark,text=_translate('C.S.'),variable=self.find_cs_var, command=lambda : self.find_key_binding() )
         self.find_cs.pack(side='right', anchor='e',padx=5,pady=5,expand='yes', fill='both')
 
         self.find_var=StringVar()
@@ -403,7 +410,7 @@ class TextDialogInfo(GenericDialog):
         self.find_lab.pack(side='right', anchor='e',padx=5,pady=5,expand='yes', fill='both')
 
         try:
-            self.find_lab.configure(text='Mark:',compound='left')
+            self.find_lab.configure(text=_translate('Mark:'),compound='left')
         except Exception as e:
             print(e)
 
@@ -491,7 +498,8 @@ class TextDialogInfo(GenericDialog):
         self.copy_button.configure(state='disabled')
 
     def show(self,title='',message='',uplabel_text=''):
-        self.widget.title(title)
+        self.widget.title(_translate(title))
+        uplabel_text=_translate(uplabel_text)
 
         if uplabel_text:
             self.uplabel.grid(row=0,column=0,sticky='we')
@@ -499,17 +507,20 @@ class TextDialogInfo(GenericDialog):
         else:
             self.uplabel.grid_remove()
 
-        self.message = message
-
         self_text = self.text
         self_text.configure(state='normal')
         self_text.delete('1.0', 'end')
 
+        translated_lines=[]
         for line in message.split('\n'):
             line_splitted=line.split('|')
             tag=line_splitted[1] if len(line_splitted)>1 else None
+            translated_line=_translate(line_splitted[0])
+            tag_suffix=f'|{"|".join(line_splitted[1:])}' if len(line_splitted)>1 else ''
+            translated_lines.append(translated_line + tag_suffix)
 
-            self.text.insert('end', line_splitted[0] + "\n", tag)
+            self.text.insert('end', translated_line + "\n", tag)
+        self.message='\n'.join(translated_lines)
 
         self_text.configure(state='disabled')
 
@@ -523,10 +534,10 @@ class TextDialogQuestion(TextDialogInfo):
     def __init__(self,parent,icon,bg_color,pre_show=None,post_close=None,min_width=800,min_height=400,image=''):
         super().__init__(parent,icon,bg_color,pre_show,post_close,min_width,min_height)
 
-        self.cancel_button.configure(text='Cancel')
+        self.cancel_button.configure(text=_translate('Cancel'))
         self.cancel_button.pack(side='left', anchor='n',padx=5,pady=5)
 
-        self.ok_button=Button(self.area_buttons, text='OK', width=14, command=self.ok,image=image, compound='left' )
+        self.ok_button=Button(self.area_buttons, text=_translate('OK'), width=14, command=self.ok,image=image, compound='left' )
         self.ok_button.pack(side='right', anchor='n',padx=5,pady=5,fill='both')
 
         self.focus=self.ok_button
@@ -543,14 +554,14 @@ class EntryDialogQuestion(LabelDialog):
     def __init__(self,parent,icon,bg_color,pre_show=None,post_close=None,min_width=400,min_height=120):
         super().__init__(parent,icon,bg_color,pre_show,post_close,min_width,min_height)
 
-        self.cancel_button.configure(text='Cancel')
+        self.cancel_button.configure(text=_translate('Cancel'))
 
         self.entry_val=StringVar()
 
         self.entry = Entry(self.area_main, textvariable=self.entry_val,justify='left')
         self.entry.grid(row=2,column=0,padx=5,pady=5,sticky="wens")
 
-        self.button_ok = Button(self.area_buttons, text='OK', width=14, command=self.ok )
+        self.button_ok = Button(self.area_buttons, text=_translate('OK'), width=14, command=self.ok )
         self.button_ok.pack(side='left', anchor='n',padx=5,pady=5)
 
         self.cancel_button.pack(side='right')
@@ -589,7 +600,7 @@ class CheckboxEntryDialogQuestion(EntryDialogQuestion):
 
     def show(self,title='',message='',initial='',checkbutton_text='',checkbutton_initial=False):
         self.check_val.set(checkbutton_initial)
-        self.check.configure(text=checkbutton_text)
+        self.check.configure(text=_translate(checkbutton_text))
 
         self.res_check=checkbutton_initial
         super().show(title,message,initial)
@@ -600,10 +611,10 @@ class FindEntryDialog(CheckboxEntryDialogQuestion):
     def __init__(self,parent,icon,bg_color,mod_cmd,prev_cmd,next_cmd,pre_show=None,post_close=None,min_width=400,min_height=120):
         super().__init__(parent,icon,bg_color,pre_show,post_close,min_width,min_height)
 
-        self.button_prev = Button(self.area_buttons, text='prev (Shift+F3)', width=14, command=self.prev )
+        self.button_prev = Button(self.area_buttons, text=_translate('prev') + ' (Shift+F3)', width=14, command=self.prev )
         self.button_prev.pack(side='left', anchor='n',padx=5,pady=5)
 
-        self.button_next = Button(self.area_buttons, text='next (F3)', width=14, command=self.next )
+        self.button_next = Button(self.area_buttons, text=_translate('next') + ' (F3)', width=14, command=self.next )
         self.button_next.pack(side='right', anchor='n',padx=5,pady=5)
 
         self.mod_cmd=mod_cmd
