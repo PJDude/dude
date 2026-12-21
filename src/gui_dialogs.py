@@ -189,6 +189,9 @@ class GuiDialogsMixin:
             self.mark_color='red'
             self.folder_color='wheat4'
 
+        self.menu_active_bg_color=bg_sel
+        self.menu_active_fg_color='white' if black_theme else 'black'
+
         self.rowhight=getattr(self,'rowhight',18)
         style.map(
             'no_focus.Treeview',
@@ -375,9 +378,9 @@ class GuiDialogsMixin:
                 try:
                     button.configure(
                         background=self.bg_color,
-                        activebackground=self.bg_color,
+                        activebackground=self.menu_active_bg_color,
                         foreground='black',
-                        activeforeground='black',
+                        activeforeground=self.menu_active_fg_color,
                     )
                 except TclError:
                     pass
@@ -393,8 +396,8 @@ class GuiDialogsMixin:
                 menu.configure(
                     background=self.bg_color,
                     foreground='black',
-                    activebackground=self.bg_color,
-                    activeforeground='black',
+                    activebackground=self.menu_active_bg_color,
+                    activeforeground=self.menu_active_fg_color,
                 )
                 last_index=menu.index('end')
             except TclError:

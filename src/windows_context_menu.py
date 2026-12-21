@@ -1,11 +1,13 @@
 import subprocess
 import sys
 from pathlib import Path
+from os.path import normcase, normpath
 
 
 _MENU_ENTRIES = (
-    (r'Software\Classes\Directory\shell\PJDude.DudeScan', '%*', 'Player'),
-    (r'Software\Classes\Directory\Background\shell\PJDude.DudeScan', '%V', None),
+    # Keep the clicked folder explicit while still forwarding all selected folders.
+    (r'Software\Classes\Directory\shell\PJDude.DudeScan', ('%1', '%*'), 'Player'),
+    (r'Software\Classes\Directory\Background\shell\PJDude.DudeScan', ('%V',), None),
 )
 _MENU_LABEL = 'Scan with DUDE'
 
@@ -30,11 +32,24 @@ def _command_prefix(executable_file, script_file, is_frozen):
     return [str(interpreter.resolve()), str(Path(script_file).resolve())]
 
 
+def normalize_context_paths(paths):
+    unique_paths = []
+    seen_paths = set()
+    for path in paths:
+        if path in ('%*', '%V'):
+            continue
+        path_key = normcase(normpath(path))
+        if path_key not in seen_paths:
+            seen_paths.add(path_key)
+            unique_paths.append(path)
+    return unique_paths
+
+
 def register(executable_file, script_file, is_frozen):
     winreg = _get_winreg()
     command_prefix = _command_prefix(executable_file, script_file, is_frozen)
 
-    for menu_path, path_placeholder, multi_select_model in _MENU_ENTRIES:
+    for menu_path, path_placeholders, multi_select_model in _MENU_ENTRIES:
         with winreg.CreateKeyEx(
             winreg.HKEY_CURRENT_USER,
             menu_path,
@@ -65,17 +80,16 @@ def register(executable_file, script_file, is_frozen):
             winreg.KEY_WRITE,
         ) as command_key:
             command = subprocess.list2cmdline(command_prefix)
-            path_argument = (
-                path_placeholder
-                if path_placeholder == '%*'
-                else f'"{path_placeholder}"'
+            path_arguments = ' '.join(
+                placeholder if placeholder == '%*' else f'"{placeholder}"'
+                for placeholder in path_placeholders
             )
             winreg.SetValueEx(
                 command_key,
                 None,
                 0,
                 winreg.REG_SZ,
-                f'{command} {path_argument}',
+                f'{command} --windows-context-menu {path_arguments}',
             )
 
 

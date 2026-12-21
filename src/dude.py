@@ -661,9 +661,6 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
         preview_bind = preview.bind
         preview.minsize(200,200)
 
-        if windows:
-            preview.wm_attributes("-toolwindow", True)
-
         try:
             preview.attributes('-type', 'dialog')
         except:
@@ -1451,9 +1448,9 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
             text=STR('File'),
             width=6,
             bg=bg_color,
-            activebackground=bg_color,
+            activebackground=self.menu_active_bg_color,
             fg='black',
-            activeforeground='black',
+            activeforeground=self.menu_active_fg_color,
             relief='flat',
             bd=0,
             padx=5,
@@ -1468,8 +1465,8 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
             tearoff=0,
             bg=bg_color,
             fg='black',
-            activebackground=bg_color,
-            activeforeground='black',
+            activebackground=self.menu_active_bg_color,
+            activeforeground=self.menu_active_fg_color,
             postcommand=file_cascade_post,
         )
         self.file_button.configure(menu=self.file_cascade)
@@ -1507,9 +1504,9 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
             text=STR('Navigation'),
             width=10,
             bg=bg_color,
-            activebackground=bg_color,
+            activebackground=self.menu_active_bg_color,
             fg='black',
-            activeforeground='black',
+            activeforeground=self.menu_active_fg_color,
             relief='flat',
             bd=0,
             padx=5,
@@ -1524,8 +1521,8 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
             tearoff=0,
             bg=bg_color,
             fg='black',
-            activebackground=bg_color,
-            activeforeground='black',
+            activebackground=self.menu_active_bg_color,
+            activeforeground=self.menu_active_fg_color,
             postcommand=navi_cascade_post,
         )
         self.navigation_button.configure(menu=self.navi_cascade)
@@ -1548,9 +1545,9 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
             text=STR('Help'),
             width=6,
             bg=bg_color,
-            activebackground=bg_color,
+            activebackground=self.menu_active_bg_color,
             fg='black',
-            activeforeground='black',
+            activeforeground=self.menu_active_fg_color,
             relief='flat',
             bd=0,
             padx=5,
@@ -1565,8 +1562,8 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
             tearoff=0,
             bg=bg_color,
             fg='black',
-            activebackground=bg_color,
-            activeforeground='black',
+            activebackground=self.menu_active_bg_color,
+            activeforeground=self.menu_active_fg_color,
             postcommand=help_cascade_post,
         )
         self.help_button.configure(menu=self.help_cascade)
@@ -2049,6 +2046,9 @@ if __name__ == "__main__":
         VER_TIMESTAMP = console.get_ver_timestamp()
 
         p_args = console.parse_args(VER_TIMESTAMP)
+
+        if p_args.windows_context_menu:
+            p_args.paths=windows_context_menu.normalize_context_paths(p_args.paths)
 
         use_appdir=bool(p_args.appdirs)
 
