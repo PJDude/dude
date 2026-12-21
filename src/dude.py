@@ -91,6 +91,7 @@ from dude_images import dude_image
 import gui_dialogs
 import gui_navigation
 import gui_duplicates
+import windows_context_menu
 
 from pypdf import PdfReader
 
@@ -508,6 +509,36 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
         l_info("Abort pressed ...")
         self.action_abort=True
 
+    def register_windows_context_menu(self):
+        try:
+            windows_context_menu.register(
+                DUDE_EXECUTABLE_FILE,
+                DUDE_FILE,
+                is_frozen,
+            )
+        except OSError as error:
+            l_error('Windows context menu registration failed: %s', error)
+            self.get_info_dialog_on_main().show(STR('Error'), str(error))
+            return
+
+        self.get_info_dialog_on_main().show(
+            STR('OK'),
+            STR('The "Scan with DUDE" command is now available for folders in Windows Explorer.'),
+        )
+
+    def unregister_windows_context_menu(self):
+        try:
+            windows_context_menu.unregister()
+        except OSError as error:
+            l_error('Windows context menu removal failed: %s', error)
+            self.get_info_dialog_on_main().show(STR('Error'), str(error))
+            return
+
+        self.get_info_dialog_on_main().show(
+            STR('OK'),
+            STR('The "Scan with DUDE" command was removed from Windows Explorer.'),
+        )
+
     other_tree={}
 
     def handle_sigint(self):
@@ -545,6 +576,7 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
         self.last_dir=self.cwd
 
         self.preview_shown=False
+        self.preview_update_after_id=None
 
         self.cfg = Config(CONFIG_DIR)
         self.cfg.read()
@@ -1390,6 +1422,16 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
 
                 item_actions_state=('disabled','normal')[self.sel_item is not None]
                 self_file_cascade_add_command(label = STR('Scan') + ' ...',command = self.scan_dialog_show, accelerator="S",image = self_ico['scan'],compound='left')
+                if windows:
+                    self_file_cascade_add_separator()
+                    self_file_cascade_add_command(
+                        label=STR('Add "Scan with DUDE" to Windows Explorer'),
+                        command=self.register_windows_context_menu,
+                    )
+                    self_file_cascade_add_command(
+                        label=STR('Remove "Scan with DUDE" from Windows Explorer'),
+                        command=self.unregister_windows_context_menu,
+                    )
                 self_file_cascade_add_separator()
                 self_file_cascade_add_command(label = STR('Settings') + ' ...',command=lambda : self.get_settings_dialog().show(), accelerator="F2",image = self_ico['settings'],compound='left')
                 self_file_cascade_add_separator()

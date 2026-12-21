@@ -32,6 +32,7 @@ from gui_decorators import block, block_and_log, catched, logwrapper, restore_st
 
 class GuiNavigationMixin:
     TOOLTIP_DELAY_MS = 500
+    PREVIEW_UPDATE_DELAY_MS = 180
 
     def semi_selection(self,tree,item):
         #print(f'semi_selection:{tree},{item}')
@@ -1043,7 +1044,7 @@ class GuiNavigationMixin:
 
     def preview_conf(self,event=None):
         if self.preview_shown:
-            self.preview.update()
+            self.preview.update_idletasks()
 
             #z eventu czasami idzie lewizna (start bez obrazka)
             geometry = self.preview.geometry()
@@ -1054,7 +1055,7 @@ class GuiNavigationMixin:
             if self.preview_photo_image_cache:
                 self.preview_photo_image_cache.set_window_size(new_window_size,self.preview_label_txt.winfo_height())
 
-            self.update_preview()
+            self.schedule_preview_update()
 
     def preview_focusin(self):
         self.main.focus_set()
@@ -1081,6 +1082,7 @@ class GuiNavigationMixin:
         if user_action:
             self.cfg.set_bool(CFG_KEY_SHOW_PREVIEW,True)
 
+        self.cancel_preview_update()
         self.update_preview()
 
         self.main.focus_set()
@@ -1096,6 +1098,29 @@ class GuiNavigationMixin:
 
             while path not in self_preview_photo_image_cache_cache_scaled_file:
                 self_preview_after(10)
+
+    def cancel_preview_update(self):
+        if self.preview_update_after_id is not None:
+            try:
+                self.preview.after_cancel(self.preview_update_after_id)
+            except TclError:
+                pass
+            self.preview_update_after_id = None
+
+    def schedule_preview_update(self):
+        if not self.preview_shown:
+            return
+
+        self.cancel_preview_update()
+        self.preview_update_after_id = self.preview.after(
+            self.PREVIEW_UPDATE_DELAY_MS,
+            self._run_scheduled_preview_update,
+        )
+
+    def _run_scheduled_preview_update(self):
+        self.preview_update_after_id = None
+        if self.preview_shown:
+            self.update_preview()
 
     def update_preview(self):
         if self.preview_shown:
@@ -1211,6 +1236,7 @@ class GuiNavigationMixin:
         self_preview = self.preview
 
         if self.preview_shown:
+            self.cancel_preview_update()
             self.cfg.set('preview',str(self_preview.geometry()),section='geometry')
 
             if user_action:
@@ -1302,7 +1328,7 @@ class GuiNavigationMixin:
                     prev_item = self_my_prev_dict_groups_tree[prev_item]
                     self_read_ahead_by_image_cache(prev_item)
 
-        self.update_preview()
+        self.schedule_preview_update()
 
     @catched
     def groups_tree_sel_change(self,item,force=False,change_status_line=True):
@@ -1371,7 +1397,7 @@ class GuiNavigationMixin:
                     prev_item = self_my_prev_dict_folder_tree[prev_item]
                     self_read_ahead_by_image_cache(prev_item,False)
 
-        self.update_preview()
+        self.schedule_preview_update()
 
     @catched
     def folder_tree_sel_change(self,item,change_status_line=True):
