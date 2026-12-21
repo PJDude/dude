@@ -5,9 +5,9 @@ from os.path import normcase, normpath
 
 
 _MENU_ENTRIES = (
-    (r'Software\Classes\Directory\shell\PJDude.DudeScan', ('%1', '%*'), 'Player'),
-    (r'Software\Classes\Drive\shell\PJDude.DudeScan', ('%1', '%*'), 'Player'),
-    (r'Software\Classes\Directory\Background\shell\PJDude.DudeScan', ('%V',), None),
+    (r'Software\Classes\Directory\shell\PJDude.DudeScan', (r'%1\.', '%*'), 'Player'),
+    (r'Software\Classes\Drive\shell\PJDude.DudeScan', (r'%1\.', '%*'), 'Player'),
+    (r'Software\Classes\Directory\Background\shell\PJDude.DudeScan', (r'%V\.',), None),
 )
 _MENU_LABEL = 'Scan with DUDE'
 
