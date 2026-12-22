@@ -296,8 +296,8 @@ jobs:
       with:
         tag_name: ${{ steps.version.outputs.version }}
         name: Dude ${{ steps.version.outputs.version }}
-        draft: true
-        prerelease: false
+        draft: false
+        prerelease: true
         files: |
             dude.${{ steps.version.outputs.version }}.lin.zip
             dude.${{ steps.version.outputs.version }}.win.zip
