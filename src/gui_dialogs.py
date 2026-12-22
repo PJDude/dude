@@ -52,7 +52,7 @@ class GuiDialogsMixin:
 
     def operation_mode_change(self):
         operation_mode = self.operation_mode_var.get()
-        if operation_mode==MODE_CRC:
+        if operation_mode==MODE_HASH:
             self.similarity_hsize_scale.configure(state='disabled')
             self.similarity_distance_scale.configure(state='disabled')
 
@@ -188,6 +188,29 @@ class GuiDialogsMixin:
             self.fg_content='black'
             self.mark_color='red'
             self.folder_color='wheat4'
+
+        style.configure(
+            'Dude.Scan.TNotebook',
+            background=self.bg_color,
+            borderwidth=0,
+        )
+        style.configure(
+            'Dude.Scan.TNotebook.Tab',
+            background=self.bg_color,
+            foreground='black',
+        )
+        style.map(
+            'Dude.Scan.TNotebook.Tab',
+            background=[
+                ('selected',self.bg_color),
+                ('active',self.bg_color),
+                ('',self.bg_color),
+            ],
+            foreground=[
+                ('selected','black'),
+                ('','black'),
+            ],
+        )
 
         self.menu_active_bg_color=bg_sel
         self.menu_active_fg_color='white' if black_theme else 'black'
@@ -659,12 +682,19 @@ class GuiDialogsMixin:
         if not self.settings_dialog_created:
             self.status(STR("Creating dialog ..."))
 
-            self.settings_dialog=GenericDialog(self.main,self.main_icon_tuple,self.bg_color,STR('Settings'),pre_show=self.pre_show_settings,post_close=self.post_close)
+            self.settings_dialog=GenericDialog(
+                self.main,
+                self.main_icon_tuple,
+                self.bg_color,
+                STR('Settings'),
+                pre_show=self.pre_show_settings,
+                post_close=self.post_close,
+                min_height=760,
+            )
             self.settings_dialog.command_on_close=self.settings_cancel
 
             self.theme = StringVar()
-            self.scan_hidden_var = BooleanVar()
-            self.show_full_crc = BooleanVar()
+            self.show_full_hash = BooleanVar()
             self.show_tooltips_info = BooleanVar()
             self.show_tooltips_help = BooleanVar()
             self.preview_auto_update = BooleanVar()
@@ -686,7 +716,7 @@ class GuiDialogsMixin:
             self.skip_incorrect_groups = BooleanVar()
             self.allow_delete_non_duplicates = BooleanVar()
 
-            self.confirm_show_crc_and_size = BooleanVar()
+            self.confirm_show_hash_and_size = BooleanVar()
 
             self.confirm_show_links_targets = BooleanVar()
             self.file_open_wrapper = StringVar()
@@ -694,8 +724,7 @@ class GuiDialogsMixin:
             self.folders_open_wrapper_params = StringVar()
 
             self.settings = [
-                (self.scan_hidden_var,CFG_KEY_include_hidden),
-                (self.show_full_crc,CFG_KEY_FULL_CRC),
+                (self.show_full_hash,CFG_KEY_SHOW_FULL_FILE_HASH),
                 (self.show_tooltips_info,CFG_KEY_SHOW_TOOLTIPS_INFO),
                 (self.show_tooltips_help,CFG_KEY_SHOW_TOOLTIPS_HELP),
                 (self.preview_auto_update,CFG_KEY_PREVIEW_AUTO_UPDATE),
@@ -709,7 +738,7 @@ class GuiDialogsMixin:
                 (self.erase_empty_directories,CFG_ERASE_EMPTY_DIRS),
                 (self.abort_on_error,CFG_ABORT_ON_ERROR),
                 (self.send_to_trash,CFG_SEND_TO_TRASH),
-                (self.confirm_show_crc_and_size,CFG_CONFIRM_SHOW_CRCSIZE),
+                (self.confirm_show_hash_and_size,CFG_CONFIRM_SHOW_FILE_HASH_SIZE),
                 (self.confirm_show_links_targets,CFG_CONFIRM_SHOW_LINKSTARGETS),
                 (self.allow_delete_all,CFG_ALLOW_DELETE_ALL),
                 (self.skip_incorrect_groups,CFG_SKIP_INCORRECT_GROUPS),
@@ -758,15 +787,10 @@ class GuiDialogsMixin:
 
             label_frame.grid_columnconfigure((0,1,2), weight=1)
 
-            label_frame=LabelFrame(self.settings_dialog.area_main, text=STR("Scan options"),borderwidth=2,bg=self.bg_color)
-            label_frame.grid(row=row,column=0,sticky='wens',padx=3,pady=3) ; row+=1
-
-            (cb_1:=Checkbutton(label_frame, text = ' ' + STR('Include hidden files / folders in scan'), variable=self.scan_hidden_var)).grid(row=0,column=0,sticky='wens',padx=3,pady=2)
-
             label_frame=LabelFrame(self.settings_dialog.area_main, text=STR("Main panels and dialogs"),borderwidth=2,bg=self.bg_color)
             label_frame.grid(row=row,column=0,sticky='wens',padx=3,pady=3) ; row+=1
 
-            (cb_1:=Checkbutton(label_frame, text = ' ' + STR('Show full CRC'), variable=self.show_full_crc)).grid(row=0,column=0,sticky='wens',padx=3,pady=2)
+            (cb_1:=Checkbutton(label_frame, text = ' ' + STR('Show full file hash'), variable=self.show_full_hash)).grid(row=0,column=0,sticky='wens',padx=3,pady=2)
             self_widget_tooltip(cb_1,STR('TOOLTIP_SFC'))
 
             (cb_2:=Checkbutton(label_frame, text = ' ' + STR('Show full scan paths'), variable=self.show_full_paths)).grid(row=1,column=0,sticky='wens',padx=3,pady=2)
@@ -813,7 +837,7 @@ class GuiDialogsMixin:
             self_widget_tooltip(cb_4,STR('TOOLTIP_ADOAC') )
 
             Checkbutton(label_frame, text = ' ' + STR('Show soft links targets'), variable=self.confirm_show_links_targets ).grid(row=2,column=0,sticky='wens',padx=3,pady=2)
-            Checkbutton(label_frame, text = ' ' + STR('Show CRC/GROUP and size'), variable=self.confirm_show_crc_and_size ).grid(row=3,column=0,sticky='wens',padx=3,pady=2)
+            Checkbutton(label_frame, text = ' ' + STR('Show file hash/GROUP and size'), variable=self.confirm_show_hash_and_size ).grid(row=3,column=0,sticky='wens',padx=3,pady=2)
 
             label_frame=LabelFrame(self.settings_dialog.area_main, text=STR("Processing"),borderwidth=2,bg=self.bg_color)
             label_frame.grid(row=row,column=0,sticky='wens',padx=3,pady=3) ; row+=1
@@ -1386,11 +1410,8 @@ class GuiDialogsMixin:
         if self.cfg_get(CFG_THEME)!=self.theme_var.get():
             self.cfg.set(CFG_THEME,self.theme_var.get())
 
-        if self.cfg_get_bool(CFG_KEY_include_hidden)!=self.scan_hidden_var.get():
-            self.cfg.set_bool(CFG_KEY_include_hidden,self.scan_hidden_var.get())
-
-        if self.cfg_get_bool(CFG_KEY_FULL_CRC)!=self.show_full_crc.get():
-            self.cfg.set_bool(CFG_KEY_FULL_CRC,self.show_full_crc.get())
+        if self.cfg_get_bool(CFG_KEY_SHOW_FULL_FILE_HASH)!=self.show_full_hash.get():
+            self.cfg.set_bool(CFG_KEY_SHOW_FULL_FILE_HASH,self.show_full_hash.get())
             update1=True
             update2=True
 
@@ -1451,8 +1472,8 @@ class GuiDialogsMixin:
         if self.cfg_get_bool(CFG_ALLOW_DELETE_NON_DUPLICATES)!=self.allow_delete_non_duplicates.get():
             self.cfg.set_bool(CFG_ALLOW_DELETE_NON_DUPLICATES,self.allow_delete_non_duplicates.get())
 
-        if self.cfg_get_bool(CFG_CONFIRM_SHOW_CRCSIZE)!=self.confirm_show_crc_and_size.get():
-            self.cfg.set_bool(CFG_CONFIRM_SHOW_CRCSIZE,self.confirm_show_crc_and_size.get())
+        if self.cfg_get_bool(CFG_CONFIRM_SHOW_FILE_HASH_SIZE)!=self.confirm_show_hash_and_size.get():
+            self.cfg.set_bool(CFG_CONFIRM_SHOW_FILE_HASH_SIZE,self.confirm_show_hash_and_size.get())
 
         if self.cfg_get_bool(CFG_CONFIRM_SHOW_LINKSTARGETS)!=self.confirm_show_links_targets.get():
             self.cfg.set_bool(CFG_CONFIRM_SHOW_LINKSTARGETS,self.confirm_show_links_targets.get())
@@ -1475,10 +1496,10 @@ class GuiDialogsMixin:
             self.groups_show()
 
         if update1:
-            self.groups_tree_update_crc_and_path()
+            self.groups_tree_update_hash_and_path()
 
         if update2:
-            if self.sel_crc and self.sel_item and self.sel_path_full:
+            if self.sel_group_id and self.sel_item and self.sel_path_full:
                 self.tree_folder_update()
             else:
                 self.tree_folder_update_none()

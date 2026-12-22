@@ -68,7 +68,7 @@ class DudeCoreImageMixin:
 
         try:
             with open(sep.join([self.cache_dir,'imagescache.dat']), "rb") as dat_file:
-                self.images_data_cache = loads(ZstdDecompressor().decompress(dat_file.read()))
+                self.images_data_cache = decode_images_data_cache(ZstdDecompressor().decompress(dat_file.read()))
         except Exception as e1:
             self.log.warning(e1)
             self.images_data_cache = defaultdict(dict)
@@ -85,7 +85,7 @@ class DudeCoreImageMixin:
         self.log.info(f'writing images hashes cache')
         try:
             with open(sep.join([self.cache_dir,'imagescache.dat']), "wb") as dat_file:
-                dat_file.write(ZstdCompressor(level=9,threads=-1).compress(dumps(self.images_data_cache)))
+                dat_file.write(ZstdCompressor(level=9,threads=-1).compress(encode_images_data_cache(self.images_data_cache)))
                 self.log.info('writing images hashes cache')
         except Exception as e:
             self.log.error(f'writing images hashes cache error: {e}.')

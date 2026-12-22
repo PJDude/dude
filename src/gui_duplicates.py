@@ -111,6 +111,8 @@ class GuiDuplicatesMixin:
         from threading import Thread
 
         self.status(STR('Scanning') + '...')
+        self.cfg.set_bool(CFG_KEY_include_hidden,self.scan_hidden_var.get())
+        self.cfg.set_bool(CFG_KEY_LOG_SKIPPED,self.log_skipped_files_var.get())
         self.cfg.write()
 
         self.hide_preview(False)
@@ -167,8 +169,7 @@ class GuiDuplicatesMixin:
 
         self.update_scan_path_nr=False
 
-        dude_core.log_skipped = self.log_skipped_var.get()
-        #self.log_skipped = self.log_skipped_var.get()
+        dude_core.log_skipped = self.log_skipped_files_var.get()
 
         self.operation_mode = operation_mode = self.operation_mode_var.get()
 
@@ -238,7 +239,7 @@ class GuiDuplicatesMixin:
             file_max_size_int=0
 
         #################
-        include_hidden = self.cfg_get_bool(CFG_KEY_include_hidden)
+        include_hidden = self.scan_hidden_var.get()
 
         #################
 
@@ -506,13 +507,13 @@ class GuiDuplicatesMixin:
             self.main.focus_set()
 
         else:
-            self_status(STR('Calculating CRC') + ' ...')
+            self_status(STR('Calculating file hash') + ' ...')
 
-            self_progress_dialog_on_scan.widget.title(STR('Calculating CRC'))
+            self_progress_dialog_on_scan.widget.title(STR('Calculating file hash'))
 
-            self_status(STR('Starting CRC threads') + ' ...')
-            crc_thread=Thread(target=dude_core.crc_calc,daemon=True)
-            crc_thread.start()
+            self_status(STR('Starting file hash threads') + ' ...')
+            hash_thread=Thread(target=dude_core.file_hash_calc,daemon=True)
+            hash_thread.start()
 
             update_once=True
             self_progress_dialog_on_scan_lab[0].configure(image=self.ico_empty,text='')
@@ -521,7 +522,7 @@ class GuiDuplicatesMixin:
             self_progress_dialog_on_scan_lab[3].configure(image='',text='')
             self_progress_dialog_on_scan_lab[4].configure(image='',text='')
 
-            crc_thread_is_alive = crc_thread.is_alive
+            hash_thread_is_alive = hash_thread.is_alive
 
             bytes_to_str_dude_core_sum_size = local_bytes_to_str(dude_core.sum_size)
 
@@ -531,7 +532,7 @@ class GuiDuplicatesMixin:
             self_main_wait_variable = self.main.wait_variable
 
             #fnumber_dude_core_info_total = fnumber(dude_core.info_total)
-            while crc_thread_is_alive():
+            while hash_thread_is_alive():
                 anything_changed=False
 
                 size_progress_info=dude_core.info_size_done_perc
@@ -580,7 +581,7 @@ class GuiDuplicatesMixin:
                     if now>time_without_busy_sign+1.0:
                         self_progress_dialog_on_scan_lab[0].configure(image=self_get_hg_ico(),text='')
 
-                        self_tooltip_message[str_self_progress_dialog_on_scan_abort_button]='crc calculating:\n%s...' % dude_core.info_line
+                        self_tooltip_message[str_self_progress_dialog_on_scan_abort_button]=STR('Calculating file hash') + ':\n%s...' % dude_core.info_line
                         self_configure_tooltip(str_self_progress_dialog_on_scan_abort_button)
                         update_once=True
 
@@ -610,7 +611,7 @@ class GuiDuplicatesMixin:
                 self_progress_dialog_on_scan_lab[4].configure(image='',text='')
                 self_progress_dialog_on_scan_area_main_update()
 
-            #self_status('Finishing CRC Thread...')
+            #self_status('Finishing group Thread...')
             #############################
 
             #self_progress_dialog_on_scan.label.configure(text='\n\nrendering data ...\n')
@@ -620,7 +621,7 @@ class GuiDuplicatesMixin:
             self_progress_dialog_on_scan.widget.update()
             self.main.focus_set()
 
-            crc_thread.join()
+            hash_thread.join()
 
         self.groups_show()
 
@@ -639,6 +640,8 @@ class GuiDuplicatesMixin:
     def scan_dialog_show(self,do_scan=False):
         self.exclude_mask_update()
         self.paths_to_scan_update()
+        self.scan_hidden_var.set(self.cfg_get_bool(CFG_KEY_include_hidden))
+        self.log_skipped_files_var.set(self.cfg_get_bool(CFG_KEY_LOG_SKIPPED))
 
         self.scan_dialog.do_command_after_show=self.scan if do_scan else None
 
@@ -671,29 +674,43 @@ class GuiDuplicatesMixin:
         self.cfg.set_bool(CFG_KEY_EXCLUDE_REGEXP,self.exclude_regexp_scan.get())
 
     def exclude_mask_update(self) :
-        for subframe in self.exclude_frames:
-            subframe.destroy()
-
-        self.exclude_frames=[]
-        self.exclude_entry_var={}
-
-        row=0
-
+        entries=[entry for entry in self.cfg_get(CFG_KEY_EXCLUDE,'').split('|') if entry]
         self_ico_delete = self.ico['delete']
-        for entry in self.cfg_get(CFG_KEY_EXCLUDE,'').split('|'):
-            if entry:
-                (frame:=Frame(self.exclude_frame,bg=self.bg_color)).grid(row=row,column=0,sticky='news',columnspan=3)
+
+        while len(self.exclude_frames)>len(entries):
+            row=len(self.exclude_frames)-1
+            self.exclude_frames.pop().destroy()
+            del self.exclude_entry_var[row]
+            del self.exclude_remove_buttons[row]
+
+        for row,entry in enumerate(entries):
+            if row==len(self.exclude_frames):
+                frame=Frame(self.exclude_frame,bg=self.bg_color)
                 self.exclude_frames.append(frame)
-
                 self.exclude_entry_var[row]=StringVar(value=entry)
-                Entry(frame,textvariable=self.exclude_entry_var[row]).pack(side='left',expand=1,fill='both',pady=1,padx=(2,0))
+                Entry(
+                    frame,
+                    textvariable=self.exclude_entry_var[row],
+                ).pack(side='left',expand=1,fill='both',pady=1,padx=(2,0))
 
-                remove_expression_button=Button(frame,image=self_ico_delete,command=lambda entrypar=entry: self.exclude_mask_remove(entrypar),width=3)
+                remove_expression_button=Button(
+                    frame,
+                    image=self_ico_delete,
+                    command=lambda entrypar=entry: self.exclude_mask_remove(entrypar),
+                    width=3,
+                )
                 remove_expression_button.pack(side='right',padx=2,pady=1,fill='y')
-
+                self.exclude_remove_buttons[row]=remove_expression_button
                 self.widget_tooltip(remove_expression_button,STR('Remove expression from list.'))
-
-                row+=1
+                self.exclude_frames[row].grid(
+                    row=row,column=0,sticky='news',columnspan=3
+                )
+            else:
+                if self.exclude_entry_var[row].get()!=entry:
+                    self.exclude_entry_var[row].set(entry)
+                    self.exclude_remove_buttons[row].configure(
+                        command=lambda entrypar=entry: self.exclude_mask_remove(entrypar)
+                    )
 
     def path_to_scan_add_dialog(self):
         initialdir = self.last_dir if self.last_dir else self.cwd
@@ -735,11 +752,11 @@ class GuiDuplicatesMixin:
         self.exclude_mask_update()
 
     @logwrapper
-    def file_remove_callback_schedule(self,size,crc,index_tuple):
-        self.file_remove_callback_deque_append( (size,crc,index_tuple) )
+    def file_remove_callback_schedule(self,size,group_id,index_tuple):
+        self.file_remove_callback_deque_append( (size,group_id,index_tuple) )
 
     @logwrapper
-    def file_remove_callback(self,size,crc,index_tuple):
+    def file_remove_callback(self,size,group_id,index_tuple):
         try:
             if self.operation_mode in (MODE_SIMILARITY,MODE_GPS):
                 (pathnr,path,file_name,ctime,dev,inode,size_file)=index_tuple
@@ -755,29 +772,29 @@ class GuiDuplicatesMixin:
                 self.selected[self.groups_tree]=None
 
             #to bedzie przeliczone
-            #self.tree_children_sub[crc].remove(item)
+            #self.tree_children_sub[group_id].remove(item)
         except Exception as e:
             self.selected[self.groups_tree]=None
-            l_error(f'file_remove_callback,{size},{crc},{index_tuple},{e}')
+            l_error(f'file_remove_callback,{size},{group_id},{index_tuple},{e}')
 
     @logwrapper
-    def crc_remove_callback_schedule(self,crc):
-        self.crc_remove_callback_deque_append(crc)
+    def group_remove_callback_schedule(self,group_id):
+        self.group_remove_callback_deque_append(group_id)
 
     @logwrapper
-    def crc_remove_callback(self,crc):
+    def group_remove_callback(self,group_id):
         try:
-            self.groups_tree.delete(crc)
+            self.groups_tree.delete(group_id)
 
             if item:=self.selected[self.groups_tree]:
-                if self.id2crc[item]==crc:
+                if self.id2group[item]==group_id:
                     self.selected[self.groups_tree]=None
 
             #to bedzie przeliczone
-            #self.tree_children[self.groups_tree].remove(crc)
+            #self.tree_children[self.groups_tree].remove(group_id)
         except Exception as e:
             self.selected[self.groups_tree]=None
-            l_error(f'crc_remove_callback,{crc},{e}')
+            l_error(f'group_remove_callback,{group_id},{e}')
 
     @catched
     def create_my_prev_next_dicts(self,tree):
@@ -817,7 +834,7 @@ class GuiDuplicatesMixin:
 
         self.status_groups_configure(text=fnumber(group_number) + ' ',image=self.ico['warning' if self.cfg_get(CFG_KEY_SHOW_MODE)!='0' else 'empty'],compound='right',width=80,anchor='w')
 
-        self.status_mode.configure(text='SIMILARITY Mode' if self.operation_mode==MODE_SIMILARITY else 'GPS Mode' if self.operation_mode==MODE_GPS else 'CRC Mode' if group_number>0 else '')
+        self.status_mode.configure(text='SIMILARITY Mode' if self.operation_mode==MODE_SIMILARITY else 'GPS Mode' if self.operation_mode==MODE_GPS else STR('File hash mode') if group_number>0 else '')
 
         path_stat_size={}
         path_stat_size_get=path_stat_size.get
@@ -825,7 +842,7 @@ class GuiDuplicatesMixin:
         path_stat_quant={}
         path_stat_quant_get=path_stat_quant.get
 
-        self_id2crc = self.id2crc = {}
+        self_id2group = self.id2group = {}
 
         self.biggest_file_of_path.clear()
         self.biggest_file_of_path_id.clear()
@@ -835,17 +852,17 @@ class GuiDuplicatesMixin:
 
         self_idfunc=self.idfunc
 
-        self_crc_to_size = self.crc_to_size
+        self_hash_to_size = self.hash_to_size
         self_files_of_groups_filtered_by_mode = self.files_of_groups_filtered_by_mode
 
         if self.operation_mode in (MODE_SIMILARITY,MODE_GPS):
             for group_index,items_set in dude_core.files_of_images_groups.items():
-                crc = group_index
-                if crc in self_files_of_groups_filtered_by_mode:
+                group_id = group_index
+                if group_id in self_files_of_groups_filtered_by_mode:
                     for pathnr,path,file,ctime,dev,inode,size in items_set:
-                        if (dev,inode) in self_files_of_groups_filtered_by_mode[crc]:
+                        if (dev,inode) in self_files_of_groups_filtered_by_mode[group_id]:
                             item_id = self_idfunc(inode,dev)
-                            self_id2crc[item_id]=(crc,ctime)
+                            self_id2group[item_id]=(group_id,ctime)
                             path_index=(pathnr,path)
                             path_stat_size[path_index] = path_stat_size_get(path_index,0) + size
                             path_stat_quant[path_index] = path_stat_quant_get(path_index,0) + 1
@@ -855,13 +872,13 @@ class GuiDuplicatesMixin:
                                 self_biggest_file_of_path_id[path_index]=item_id
 
         else:
-            for size,size_dict in dude_core.files_of_size_of_crc_items():
-                for crc,crc_dict in size_dict.items():
-                    if crc in self_files_of_groups_filtered_by_mode:
-                        for pathnr,path,file,ctime,dev,inode in crc_dict:
-                            if (dev,inode) in self_files_of_groups_filtered_by_mode[crc]:
+            for size,size_dict in dude_core.files_of_size_of_hash_items():
+                for group_id,group_dict in size_dict.items():
+                    if group_id in self_files_of_groups_filtered_by_mode:
+                        for pathnr,path,file,ctime,dev,inode in group_dict:
+                            if (dev,inode) in self_files_of_groups_filtered_by_mode[group_id]:
                                 item_id = self_idfunc(inode,dev)
-                                self_id2crc[item_id]=(crc,ctime)
+                                self_id2group[item_id]=(group_id,ctime)
                                 path_index=(pathnr,path)
                                 path_stat_size[path_index] = path_stat_size_get(path_index,0) + size
                                 path_stat_quant[path_index] = path_stat_quant_get(path_index,0) + 1
@@ -870,8 +887,8 @@ class GuiDuplicatesMixin:
                                     self_biggest_file_of_path[path_index]=size
                                     self_biggest_file_of_path_id[path_index]=item_id
 
-                        if crc not in self_crc_to_size:
-                            print('Qriozum !!!',crc,size)
+                        if group_id not in self_hash_to_size:
+                            print('Qriozum !!!',group_id,size)
 
         self_tree_children_sub = self.tree_children_sub
 
@@ -881,9 +898,9 @@ class GuiDuplicatesMixin:
 
         self.path_stat_list_size=tuple(sorted([(pathnr,path,number) for (pathnr,path),number in path_stat_size.items()],key=lambda x : x[2],reverse=True))
         self.path_stat_list_quant=tuple(sorted([(pathnr,path,number) for (pathnr,path),number in path_stat_quant.items()],key=lambda x : x[2],reverse=True))
-        self.groups_combos_size = tuple(sorted([(crc_item,sum([self_groups_tree_item_to_data[item][1] for item in self_tree_children_sub[crc_item]])) for crc_item in self_tree_children_self_groups_tree],key = lambda x : x[1],reverse = True))
+        self.groups_combos_size = tuple(sorted([(group_item,sum([self_groups_tree_item_to_data[item][1] for item in self_tree_children_sub[group_item]])) for group_item in self_tree_children_self_groups_tree],key = lambda x : x[1],reverse = True))
 
-        self.groups_combos_quant = tuple(sorted([(crc_item,len(self_tree_children_sub[crc_item])) for crc_item in self_tree_children_self_groups_tree],key = lambda x : x[1],reverse = True))
+        self.groups_combos_quant = tuple(sorted([(group_item,len(self_tree_children_sub[group_item])) for group_item in self_tree_children_self_groups_tree],key = lambda x : x[1],reverse = True))
         self.status('')
 
         if not self_tree_children_self_groups_tree:
@@ -909,8 +926,8 @@ class GuiDuplicatesMixin:
             self.folder_tree.heading('#0',text=STR('GROUP'),anchor='w')
 
         else:
-            self.groups_tree.heading('#0',text=STR('CRC/Scan Path'),anchor='w')
-            self.folder_tree.heading('#0',text='CRC',anchor='w')
+            self.groups_tree.heading('#0',text=STR('File hash/Scan Path'),anchor='w')
+            self.folder_tree.heading('#0',text=STR('File hash'),anchor='w')
 
         self_idfunc=self.idfunc = (lambda i,d : '%s-%s' % (i,d)) if len(dude_core.devs)>1 else (lambda i,d : str(i))
 
@@ -926,7 +943,7 @@ class GuiDuplicatesMixin:
         self.sel_full_path_to_file=''
 
         show_mode = self.cfg_get(CFG_KEY_SHOW_MODE)
-        show_full_crc=self.cfg_get_bool(CFG_KEY_FULL_CRC)
+        show_full_hash=self.cfg_get_bool(CFG_KEY_SHOW_FULL_FILE_HASH)
         show_full_paths=self.cfg_get_bool(CFG_KEY_FULL_PATHS)
 
         self_status(STR('Rendering data...'))
@@ -936,7 +953,7 @@ class GuiDuplicatesMixin:
 
         self.tagged.clear()
 
-        self_CRC = self.CRC
+        self_HASH_GROUP = self.HASH_GROUP
         self_FILE = self.FILE
         self_NOTAG = self.NOTAG
         self_groups_tree_insert=self_groups_tree.insert
@@ -954,7 +971,7 @@ class GuiDuplicatesMixin:
             #####################################################
 
             for group_index,items_set in dude_core.files_of_images_groups.items():
-                crc = group_index
+                group_id = group_index
                 size_str_group = ''
                 size = 0
                 size_h_group = ''
@@ -971,9 +988,9 @@ class GuiDuplicatesMixin:
                     if not any(val for val in hist.values() if val>1):
                         continue
 
-                group_item=self_groups_tree_insert('','end',crc, values=('','','',size_str_group,size_h_group,'','','',crc,instances_str,instances_str,'',self_CRC),tags=self_CRC,open=True,text = crc)
-                #kind,crc,(pathnr,path,file,ctime,dev,inode)
-                self_groups_tree_item_to_data[group_item]=(self_CRC,size,crc,(None,None,None,None,None,None) )
+                group_item=self_groups_tree_insert('','end',group_id, values=('','','',size_str_group,size_h_group,'','','',group_id,instances_str,instances_str,'',self_HASH_GROUP),tags=self_HASH_GROUP,open=True,text = group_id)
+                #kind,group_id,(pathnr,path,file,ctime,dev,inode)
+                self_groups_tree_item_to_data[group_item]=(self_HASH_GROUP,size,group_id,(None,None,None,None,None,None) )
 
                 files_of_groups_filtered_by_mode_group_index_add = files_of_groups_filtered_by_mode[group_index].add
                 for pathnr,path,file,ctime,dev,inode,size in sorted(items_set,key=lambda x : (x[6],x[0],x[1],x[2]),reverse=True):
@@ -990,74 +1007,74 @@ class GuiDuplicatesMixin:
                     size_str = str(size)
                     size_h = local_bytes_to_str(size)
 
-                    #self_groups_tree["columns"]=('pathnr','path','file','size','size_h','ctime','dev','inode','crc','instances','instances_h','ctime_h','kind')
+                    #self_groups_tree["columns"]=('pathnr','path','file','size','size_h','ctime','dev','inode','group_id','instances','instances_h','ctime_h','kind')
                     file_item = self_groups_tree_insert(group_item,'end',iid, values=(\
                                 str(pathnr),path,file,size_str,\
                                 size_h,\
-                                str(ctime),str(dev),str(inode),crc,\
+                                str(ctime),str(dev),str(inode),group_id,\
                                 '','',\
                                 strftime('%Y/%m/%d %H:%M:%S',localtime_catched_local(ctime//1000000000)),self_FILE),tags=self_NOTAG,text=dude_core_scanned_paths[pathnr] if show_full_paths else '',image=self_icon_nr[pathnr]) #DE_NANO= 1_000_000_000
 
-                    #kind,crc,index_tuple
-                    #kind,crc,(pathnr,path,file,ctime,dev,inode)
-                    self_groups_tree_item_to_data[file_item]=(self_FILE,size,crc, (pathnr,path,file,ctime,dev,inode) )
+                    #kind,group_id,index_tuple
+                    #kind,group_id,(pathnr,path,file,ctime,dev,inode)
+                    self_groups_tree_item_to_data[file_item]=(self_FILE,size,group_id, (pathnr,path,file,ctime,dev,inode) )
         else:
             #####################################################
 
             sizes_counter=0
 
-            dude_core_crc_cut_len=dude_core.crc_cut_len
+            dude_core_file_hash_cut_len=dude_core.file_hash_cut_len
 
-            for size,size_dict in dude_core.files_of_size_of_crc_items() :
+            for size,size_dict in dude_core.files_of_size_of_hash_items() :
                 size_h = local_bytes_to_str(size)
                 size_str = str(size)
                 if not sizes_counter%128:
                     self_status('Rendering data... (%s)' % size_h)
 
                 sizes_counter+=1
-                for crc,crc_dict in size_dict.items():
+                for group_id,group_dict in size_dict.items():
                     if show_mode_cross:
-                        is_cross_group = bool(len({pathnr for pathnr,path,file,ctime,dev,inode in crc_dict})>1)
+                        is_cross_group = bool(len({pathnr for pathnr,path,file,ctime,dev,inode in group_dict})>1)
                         if not is_cross_group:
                             continue
                     elif show_mode_same_dir:
                         hist=defaultdict(int)
-                        for pathnr,path,file,ctime,dev,inode in crc_dict:
+                        for pathnr,path,file,ctime,dev,inode in group_dict:
                             hist[(pathnr,path)]+=1
                         if not any(val for val in hist.values() if val>1):
                             continue
 
-                    #self_groups_tree["columns"]=('pathnr','path','file','size','size_h','ctime','dev','inode','crc','instances','instances_h','ctime_h','kind')
-                    instances_str=str(len(crc_dict))
-                    crc_item=self_groups_tree_insert('','end',crc, values=('','','',size_str,size_h,'','','',crc,instances_str,instances_str,'',self_CRC),tags=self_CRC,open=True,text= crc if show_full_crc else crc[:dude_core_crc_cut_len])
+                    #self_groups_tree["columns"]=('pathnr','path','file','size','size_h','ctime','dev','inode','group_id','instances','instances_h','ctime_h','kind')
+                    instances_str=str(len(group_dict))
+                    group_item=self_groups_tree_insert('','end',group_id, values=('','','',size_str,size_h,'','','',group_id,instances_str,instances_str,'',self_HASH_GROUP),tags=self_HASH_GROUP,open=True,text= group_id if show_full_hash else group_id[:dude_core_file_hash_cut_len])
 
-                    #kind,crc,index_tuple
-                    #kind,crc,(pathnr,path,file,ctime,dev,inode)
-                    self_groups_tree_item_to_data[crc_item]=(self_CRC,size,crc,(None,None,None,None,None,None) )
-                    files_of_groups_filtered_by_mode_crc_add = files_of_groups_filtered_by_mode[crc].add
+                    #kind,group_id,index_tuple
+                    #kind,group_id,(pathnr,path,file,ctime,dev,inode)
+                    self_groups_tree_item_to_data[group_item]=(self_HASH_GROUP,size,group_id,(None,None,None,None,None,None) )
+                    files_of_groups_filtered_by_mode_group_add = files_of_groups_filtered_by_mode[group_id].add
 
-                    for pathnr,path,file,ctime,dev,inode in sorted(crc_dict,key = lambda x : x[0]):
+                    for pathnr,path,file,ctime,dev,inode in sorted(group_dict,key = lambda x : x[0]):
                         if show_mode_same_dir:
                             if hist[(pathnr,path)]==1:
                                 continue
 
-                        files_of_groups_filtered_by_mode_crc_add( (dev,inode) )
+                        files_of_groups_filtered_by_mode_group_add( (dev,inode) )
 
                         iid=self_idfunc(inode,dev)
                         self_iid_to_size[iid]=size
 
-                        file_item = self_groups_tree_insert(crc_item,'end',iid, values=(\
+                        file_item = self_groups_tree_insert(group_item,'end',iid, values=(\
                                 str(pathnr),path,file,size_str,\
                                 '',\
-                                str(ctime),str(dev),str(inode),crc,\
+                                str(ctime),str(dev),str(inode),group_id,\
                                 '','',\
                                 strftime('%Y/%m/%d %H:%M:%S',localtime_catched_local(ctime//1000000000)),self_FILE),tags=self_NOTAG,text=dude_core_scanned_paths[pathnr] if show_full_paths else '',image=self_icon_nr[pathnr]) #DE_NANO= 1_000_000_000
 
-                        #kind,crc,index_tuple
-                        #kind,crc,(pathnr,path,file,ctime,dev,inode)
-                        self_groups_tree_item_to_data[file_item]=(self_FILE,size,crc, (pathnr,path,file,ctime,dev,inode) )
+                        #kind,group_id,index_tuple
+                        #kind,group_id,(pathnr,path,file,ctime,dev,inode)
+                        self_groups_tree_item_to_data[file_item]=(self_FILE,size,group_id, (pathnr,path,file,ctime,dev,inode) )
 
-            self.crc_to_size={crc:size for size,size_dict in dude_core.files_of_size_of_crc.items() for crc in size_dict }
+            self.hash_to_size={group_id:size for size,size_dict in dude_core.files_of_size_of_hash.items() for group_id in size_dict }
 
         self.data_precalc()
 
@@ -1079,27 +1096,27 @@ class GuiDuplicatesMixin:
         self.tree_configure(self_groups_tree)
 
     @block_and_log
-    def groups_tree_update_crc_and_path(self,configure_icon=False):
+    def groups_tree_update_group_and_path(self,configure_icon=False):
         self.status(STR('Updating items ...'))
         self.main_update()
 
-        show_full_crc=self.cfg_get_bool(CFG_KEY_FULL_CRC)
+        show_full_hash=self.cfg_get_bool(CFG_KEY_SHOW_FULL_FILE_HASH)
         show_full_paths=self.cfg_get_bool(CFG_KEY_FULL_PATHS)
 
         self_idfunc=self.idfunc
-        dude_core_crc_cut_len=dude_core.crc_cut_len
+        dude_core_file_hash_cut_len=dude_core.file_hash_cut_len
 
         self_groups_tree_item=self.groups_tree.item
         self_icon_nr=self.icon_nr
         dude_core_scanned_paths=dude_core.scanned_paths
-        self_crc_to_size=self.crc_to_size
+        self_hash_to_size=self.hash_to_size
         self_groups_tree_item_to_data = self.groups_tree_item_to_data
-        for size,size_dict in dude_core.files_of_size_of_crc_items() :
-            for crc,crc_dict in size_dict.items():
-                if crc in self_crc_to_size:
-                    if crc in self_groups_tree_item_to_data:# dla cross paths moze nie istniec item crc
-                        self_groups_tree_item(crc,text=crc if show_full_crc else crc[:dude_core_crc_cut_len])
-                        for pathnr,path,file,ctime,dev,inode in crc_dict:
+        for size,size_dict in dude_core.files_of_size_of_hash_items() :
+            for group_id,group_dict in size_dict.items():
+                if group_id in self_hash_to_size:
+                    if group_id in self_groups_tree_item_to_data:# dla cross paths moze nie istniec item group_id
+                        self_groups_tree_item(group_id,text=group_id if show_full_hash else group_id[:dude_core_file_hash_cut_len])
+                        for pathnr,path,file,ctime,dev,inode in group_dict:
                             if configure_icon:
                                 self_groups_tree_item(self_idfunc(inode,dev),image=self_icon_nr[pathnr],text=dude_core_scanned_paths[pathnr] if show_full_paths else '')
                             else:
@@ -1142,7 +1159,7 @@ class GuiDuplicatesMixin:
         if not current_path:
             return False
 
-        show_full_crc=self.cfg_get_bool(CFG_KEY_FULL_CRC)
+        show_full_hash=self.cfg_get_bool(CFG_KEY_SHOW_FULL_FILE_HASH)
 
         col_sort,sort_index,is_numeric,reverse,updir_code,dir_code,non_dir_code = self.column_sort_last_params[ftree]
         sort_index_local=sort_index-1
@@ -1152,9 +1169,9 @@ class GuiDuplicatesMixin:
 
         self_idfunc=self.idfunc
 
-        self_id2crc=self.id2crc
-        dude_core_crc_cut_len=dude_core.crc_cut_len
-        dude_core_files_of_size_of_crc=dude_core.files_of_size_of_crc
+        self_id2group=self.id2group
+        dude_core_file_hash_cut_len=dude_core.file_hash_cut_len
+        dude_core_files_of_size_of_hash=dude_core.files_of_size_of_hash
         dude_core_files_of_images_groups = dude_core.files_of_images_groups
 
         NONE_ICON=''
@@ -1224,19 +1241,19 @@ class GuiDuplicatesMixin:
                                 size_h=local_bytes_to_str(size_num)
 
                                 item_rocognized=True
-                                if file_id in self_id2crc:
-                                    crc,core_ctime=self_id2crc[file_id]
+                                if file_id in self_id2group:
+                                    group_id,core_ctime=self_id2group[file_id]
 
                                     if ctime != core_ctime:
                                         item_rocognized=False
                                     else:
-                                        values = (name,str(dev),str(inode),self_FILE,crc,str(size_num),size_h,str(ctime),ctime_h,instances_both := str(len(dude_core_files_of_images_groups[crc]) if operation_mode_images else len(dude_core_files_of_size_of_crc[size_num][crc])),instances_both)
+                                        values = (name,str(dev),str(inode),self_FILE,group_id,str(size_num),size_h,str(ctime),ctime_h,instances_both := str(len(dude_core_files_of_images_groups[group_id]) if operation_mode_images else len(dude_core_files_of_size_of_hash[size_num][group_id])),instances_both)
                                         in_tagged=bool(file_id in self_tagged)
                                         if in_tagged:
                                             self_current_folder_items_tagged_add(file_id)
                                             current_folder_items_tagged_size+=size_num
 
-                                        folder_items_add((non_dir_code,sort_val_func(values[sort_index_local]),file_id,crc if show_full_crc else crc[:dude_core_crc_cut_len],values,self_MARK if in_tagged else self_NOTAG,NONE_ICON))
+                                        folder_items_add((non_dir_code,sort_val_func(values[sort_index_local]),file_id,group_id if show_full_hash else group_id[:dude_core_file_hash_cut_len],values,self_MARK if in_tagged else self_NOTAG,NONE_ICON))
                                 else:
                                     item_rocognized=False
 
@@ -1261,7 +1278,7 @@ class GuiDuplicatesMixin:
             self.sel_tree = ftree
             self.sel_pathnr = None
             self.sel_file = None
-            self.sel_crc = None
+            self.sel_group_id = None
             self.sel_item = None
             self.sel_kind = None
 
@@ -1276,7 +1293,7 @@ class GuiDuplicatesMixin:
         try:
             current_folder_items_all=tuple( ( (ftree_insert('','end',iid, text=text, values=values,tags=tag,image=image),values[0],values[3],values[4]) for _,_,iid,text,values,tag,image in sorted(folder_items,reverse=reverse,key=lambda x : (x[0:3]) ) ) )
             self.current_folder_items = tuple([item_tuple[0] for item_tuple in current_folder_items_all])
-            #'file','kind','crc'
+            #'file','kind','group_id'
             self.current_folder_items_dict = { item_tuple[0]:item_tuple[1:4] for item_tuple in current_folder_items_all }
 
         except Exception as e:
@@ -1339,12 +1356,12 @@ class GuiDuplicatesMixin:
         self_iid_to_size = self.iid_to_size
         self.status_folder_size_configure(text=bytes_to_str(sum(self_iid_to_size[iid] for iid in self_current_folder_items_tagged)))
 
-    def mark_in_specified_group_by_ctime(self, action, crc, reverse,select=False):
+    def mark_in_specified_group_by_ctime(self, action, group_id, reverse,select=False):
         self_groups_tree = self.groups_tree
         self_tree_children_sub = self.tree_children_sub
         self_groups_tree_item_to_data = self.groups_tree_item_to_data
 
-        item=sorted([ (item,self_groups_tree_item_to_data[item][3][3] ) for item in self_tree_children_sub[crc]],key=lambda x : int(x[1]),reverse=reverse)[0][0]
+        item=sorted([ (item,self_groups_tree_item_to_data[item][3][3] ) for item in self_tree_children_sub[group_id]],key=lambda x : int(x[1]),reverse=reverse)[0][0]
         if item:
             action(item,self_groups_tree)
             if select:
@@ -1352,13 +1369,13 @@ class GuiDuplicatesMixin:
                 self.groups_tree_sel_change(item)
                 self.tree_see_wrapper(self_groups_tree,item)
 
-    def mark_in_specified_group_by_size(self, action, crc, reverse,select=False):
+    def mark_in_specified_group_by_size(self, action, group_id, reverse,select=False):
         self_groups_tree = self.groups_tree
         self_tree_children_sub = self.tree_children_sub
         self_groups_tree_item_to_data = self.groups_tree_item_to_data
 
-        #kind,size,crc, (pathnr,path,file,ctime,dev,inode) = self_groups_tree_item_to_data[item]
-        item=sorted([ (item,self_groups_tree_item_to_data[item][1] ) for item in self_tree_children_sub[crc]],key=lambda x : int(x[1]),reverse=reverse)[0][0]
+        #kind,size,group_id, (pathnr,path,file,ctime,dev,inode) = self_groups_tree_item_to_data[item]
+        item=sorted([ (item,self_groups_tree_item_to_data[item][1] ) for item in self_tree_children_sub[group_id]],key=lambda x : int(x[1]),reverse=reverse)[0][0]
         if item:
             action(item,self_groups_tree)
             if select:
@@ -1372,7 +1389,7 @@ class GuiDuplicatesMixin:
         reverse=0 if order_str=='oldest' else 1
 
         self_mark_in_specified_group_by_ctime = self.mark_in_specified_group_by_ctime
-        _ = { self_mark_in_specified_group_by_ctime(action, crc, reverse) for crc in self.tree_children[self.groups_tree] }
+        _ = { self_mark_in_specified_group_by_ctime(action, group_id, reverse) for group_id in self.tree_children[self.groups_tree] }
 
         self.update_marks_folder()
         self.calc_mark_stats_groups()
@@ -1383,7 +1400,7 @@ class GuiDuplicatesMixin:
         self.status(STR('Un/Setting marking on all files ...'))
 
         self_mark_in_specified_group_by_size = self.mark_in_specified_group_by_size
-        _ = { self_mark_in_specified_group_by_size(action, crc, reverse) for crc in self.tree_children[self.groups_tree] }
+        _ = { self_mark_in_specified_group_by_size(action, group_id, reverse) for group_id in self.tree_children[self.groups_tree] }
 
         self.update_marks_folder()
         self.calc_mark_stats_groups()
@@ -1393,7 +1410,7 @@ class GuiDuplicatesMixin:
     def mark_in_group_by_ctime(self,order_str,action):
         self.status(STR('Un/Setting marking in group ...'))
         reverse=0 if order_str=='oldest' else 1
-        self.mark_in_specified_group_by_ctime(action,self.sel_crc,reverse,True)
+        self.mark_in_specified_group_by_ctime(action,self.sel_group_id,reverse,True)
         self.update_marks_folder()
         self.calc_mark_stats_groups()
         self.calc_mark_stats_folder()
@@ -1402,20 +1419,20 @@ class GuiDuplicatesMixin:
     def mark_in_group_by_size(self,action,reverse):
         self.status(STR('Un/Setting marking in group ...'))
 
-        self.mark_in_specified_group_by_size(action,self.sel_crc,reverse,True)
+        self.mark_in_specified_group_by_size(action,self.sel_group_id,reverse,True)
 
         self.update_marks_folder()
         self.calc_mark_stats_groups()
         self.calc_mark_stats_folder()
 
-    def mark_in_specified_crc_group(self,action,crc):
+    def mark_in_specified_hash_group(self,action,group_id):
         self_groups_tree = self.groups_tree
-        _ = { action(item,self_groups_tree) for item in self.tree_children_sub[crc] }
+        _ = { action(item,self_groups_tree) for item in self.tree_children_sub[group_id] }
 
     @block
     def mark_in_group(self,action):
         self.status(STR('Un/Setting marking in group ...'))
-        self.mark_in_specified_crc_group(action,self.sel_crc)
+        self.mark_in_specified_hash_group(action,self.sel_group_id)
         self.update_marks_folder()
         self.calc_mark_stats_groups()
         self.calc_mark_stats_folder()
@@ -1423,8 +1440,8 @@ class GuiDuplicatesMixin:
     @block
     def mark_on_all(self,action):
         self.status(STR('Un/Setting marking on all files ...'))
-        self_mark_in_specified_crc_group = self.mark_in_specified_crc_group
-        _ = { self_mark_in_specified_crc_group(action,crc) for crc in self.tree_children[self.groups_tree] }
+        self_mark_in_specified_hash_group = self.mark_in_specified_hash_group
+        _ = { self_mark_in_specified_hash_group(action,group_id) for group_id in self.tree_children[self.groups_tree] }
 
         self.update_marks_folder()
         self.calc_mark_stats_groups()
@@ -1472,9 +1489,9 @@ class GuiDuplicatesMixin:
         self.status(STR('Un/Setting marking in subdirectory ...'))
 
         if all_groups:
-            crc_range = self.tree_children[self.groups_tree]
+            group_range = self.tree_children[self.groups_tree]
         else :
-            crc_range = [str(self.sel_crc)]
+            group_range = [str(self.sel_group_id)]
 
         sel_count=0
         self_item_full_path = self.item_full_path
@@ -1482,8 +1499,8 @@ class GuiDuplicatesMixin:
         dude_core_name_func = dude_core.name_func
         path_param_abs = dude_core.name_func(normpath(abspath(path_param)).rstrip(sep))
 
-        for crc_item in crc_range:
-            for item in self.tree_children_sub[crc_item]:
+        for group_item in group_range:
+            for item in self.tree_children_sub[group_item]:
                 fullpath = dude_core_name_func(self_item_full_path(item))
 
                 if fullpath.startswith(path_param_abs + sep):
@@ -1544,10 +1561,10 @@ class GuiDuplicatesMixin:
             self_item_full_path = self.item_full_path
 
             if tree==self.groups_tree:
-                crc_range = self.tree_children[tree] if all_groups else [str(self.sel_crc)]
+                group_range = self.tree_children[tree] if all_groups else [str(self.sel_group_id)]
 
-                for crc_item in crc_range:
-                    for item in self.tree_children_sub[crc_item]:
+                for group_item in group_range:
+                    for item in self.tree_children_sub[group_item]:
                         fullpath = self_item_full_path(item)
                         try:
                             if (use_reg_expr and search(expression,fullpath)) or (not use_reg_expr and fnmatch(fullpath,expression) ):
@@ -1628,14 +1645,14 @@ class GuiDuplicatesMixin:
 
         next_dict = self.my_next_dict[tree] if direction==1 else self.my_prev_dict[tree]
 
-        self_crc_to_size = self.crc_to_size
+        self_hash_to_size = self.hash_to_size
         self_tagged = self.tagged
 
         while current_item:
             current_item = next_dict[current_item]
             item_taggged = bool(current_item in self_tagged)
 
-            if (item_taggged and not go_to_no_mark) or (go_to_no_mark and not item_taggged and current_item not in self_crc_to_size):
+            if (item_taggged and not go_to_no_mark) or (go_to_no_mark and not item_taggged and current_item not in self_hash_to_size):
                 self.semi_selection(tree,current_item)
                 self.tree_see_wrapper(tree,current_item)
 
@@ -1661,13 +1678,13 @@ class GuiDuplicatesMixin:
             temp=str(working_index)
             working_dict = self.groups_combos_size if size_flag else self.groups_combos_quant
 
-            biggest_crc,biggest_crc_size_sum = working_dict[working_index]
+            biggest_group,biggest_group_size_sum = working_dict[working_index]
 
-            if biggest_crc:
-                self.crc_select_and_focus_child(biggest_crc)
+            if biggest_group:
+                self.group_select_and_focus_child(biggest_group)
 
                 self.dominant_groups_index[size_flag] = int(temp)
-                info = bytes_to_str(biggest_crc_size_sum) if size_flag else str(biggest_crc_size_sum)
+                info = bytes_to_str(biggest_group_size_sum) if size_flag else str(biggest_group_size_sum)
                 self.status(f'Dominant (index:{working_index}) group ({self.BY_WHAT[size_flag]}: {info})',image=self.ico['dominant_size' if size_flag else 'dominant_quant'])
 
     @block
@@ -1687,8 +1704,8 @@ class GuiDuplicatesMixin:
             self.groups_tree_sel_change(item,change_status_line=False)
 
             try:
-                self.groups_tree_see(self.tree_children_sub[self.sel_crc][-1])
-                self.groups_tree_see(self.sel_crc)
+                self.groups_tree_see(self.tree_children_sub[self.sel_group_id][-1])
+                self.groups_tree_see(self.sel_group_id)
                 self.groups_tree_see(item)
             except Exception :
                 pass
@@ -1710,7 +1727,7 @@ class GuiDuplicatesMixin:
             self.status(f'Dominant (index:{working_index}) folder ({self.BY_WHAT[size_flag]}: {info})',image=self.ico['dominant_size' if size_flag else 'dominant_quant'])
 
     def item_full_path(self,item):
-        kind,size,crc, (pathnr,path,file,ctime,dev,inode) = self.groups_tree_item_to_data[item]
+        kind,size,group_id, (pathnr,path,file,ctime,dev,inode) = self.groups_tree_item_to_data[item]
         return abspath(dude_core.get_full_path_scanned(pathnr,path,file))
 
     def file_check_state(self,item):
@@ -1738,7 +1755,7 @@ class GuiDuplicatesMixin:
             item = self.sel_item
 
             try:
-                kind,size,crc, (pathnr,path,file,ctime,dev,inode) = self.groups_tree_item_to_data[item]
+                kind,size,group_id, (pathnr,path,file,ctime,dev,inode) = self.groups_tree_item_to_data[item]
                 print(kind)
                 if inode:
                     self.tag_toggle_selected(tree,item)
@@ -1747,8 +1764,8 @@ class GuiDuplicatesMixin:
                 pass
 
     def hide_group (self):
-        crc = self.sel_crc
-        if not crc:
+        group_id = self.sel_group_id
+        if not group_id:
             return
 
         if self.cfg_get_bool(CFG_KEY_FORGET_DIALOG):
@@ -1761,7 +1778,7 @@ class GuiDuplicatesMixin:
 
         self.mark_in_group(self.unset_mark)
 
-        #print(f'hide_group:{crc=}')
+        #print(f'hide_group:{group_id=}')
 
         self_tree_children_sub = self.tree_children_sub
         self_tagged = self.tagged
@@ -1775,7 +1792,7 @@ class GuiDuplicatesMixin:
 
         images_mode=(False,True)[self.operation_mode in (MODE_SIMILARITY,MODE_GPS)]
 
-        for item in self_tree_children_sub[crc]:
+        for item in self_tree_children_sub[group_id]:
             #print(f'{item}')
             if images_mode:
                 kind,size,group, index_tuple = self_groups_tree_item_to_data[item]
@@ -1784,16 +1801,16 @@ class GuiDuplicatesMixin:
                 tuples_to_hide_add(index_tuple_extended)
 
             else:
-                size = self.crc_to_size[crc]
+                size = self.hash_to_size[group_id]
                 index_tuple=self_groups_tree_item_to_data[item][3]
                 tuples_to_hide_add(index_tuple)
 
         self_file_remove_callback = self.file_remove_callback_schedule
-        self_crc_remove_callback = self.crc_remove_callback
+        self_group_remove_callback = self.group_remove_callback
 
         orglist=self.tree_children[self.groups_tree]
 
-        dude_core.hide_group_core(size,crc,tuples_to_hide,self_file_remove_callback,self_crc_remove_callback,self.operation_mode)
+        dude_core.hide_group_core(size,group_id,tuples_to_hide,self_file_remove_callback,self_group_remove_callback,self.operation_mode)
 
         self.data_precalc()
         self.reset_sels()
@@ -1801,7 +1818,7 @@ class GuiDuplicatesMixin:
         self.calc_mark_stats_groups()
 
         newlist=self.tree_children[self.groups_tree]
-        item_to_select = self.get_closest_in_groups(orglist,crc,newlist)
+        item_to_select = self.get_closest_in_groups(orglist,group_id,newlist)
 
         if item_to_select:
             try:
@@ -1826,19 +1843,19 @@ class GuiDuplicatesMixin:
         else:
             scope_title=STR('Single group.')
 
-        self_sel_crc = self.sel_crc
+        self_sel_group_id = self.sel_group_id
         self_tagged = self.tagged
 
         self.check_and_auto_mark(action,self.groups_tree)
 
         self_tree_children_sub = self.tree_children_sub
 
-        for crc in self.tree_children[self.groups_tree]:
+        for group_id in self.tree_children[self.groups_tree]:
             index=0
-            if all_groups or crc==self_sel_crc:
-                for item in self_tree_children_sub[crc]:
+            if all_groups or group_id==self_sel_group_id:
+                for item in self_tree_children_sub[group_id]:
                     if item in self_tagged:
-                        processed_items[crc][index]=item
+                        processed_items[group_id][index]=item
                         index+=1
 
         self.process_files(action,processed_items,scope_title)
@@ -1856,12 +1873,12 @@ class GuiDuplicatesMixin:
             self_tagged = self.tagged
 
             sel_path_with_sep=self.sel_full_path_to_file.rstrip(sep) + sep
-            for crc in self.tree_children[self.groups_tree]:
+            for group_id in self.tree_children[self.groups_tree]:
                 index=0
-                for item in self_tree_children_sub[crc]:
+                for item in self_tree_children_sub[group_id]:
                     if self_item_full_path(item).startswith(sel_path_with_sep):
                         if item in self_tagged:
-                            processed_items[crc][index]=item
+                            processed_items[group_id][index]=item
                             index+=1
         else:
             scope_title=STR('Selected Directory.')
@@ -1873,9 +1890,9 @@ class GuiDuplicatesMixin:
             index = defaultdict(int)
             for item in self.current_folder_items:
                 if item in self_current_folder_items_tagged:
-                    kind,size,crc, (pathnr,path,file,ctime,dev,inode) = self_groups_tree_item_to_data[item]
-                    processed_items[crc][index[crc]]=item
-                    index[crc]+=1
+                    kind,size,group_id, (pathnr,path,file,ctime,dev,inode) = self_groups_tree_item_to_data[item]
+                    processed_items[group_id][index[group_id]]=item
+                    index[group_id]+=1
 
         return self.process_files(action,processed_items,scope_title)
 
@@ -1883,7 +1900,7 @@ class GuiDuplicatesMixin:
     @block_and_log
     def process_files_check_correctness(self,action,processed_items,remaining_items):
         skip_incorrect = self.cfg_get_bool(CFG_SKIP_INCORRECT_GROUPS)
-        show_full_crc=self.cfg_get_bool(CFG_KEY_FULL_CRC)
+        show_full_hash=self.cfg_get_bool(CFG_KEY_SHOW_FULL_FILE_HASH)
 
         self.status(STR('checking data consistency with filesystem state ...'))
 
@@ -1918,7 +1935,7 @@ class GuiDuplicatesMixin:
 
                 for group in processed_items:
                     size = 0
-                    dude_core.remove_from_data_pool(size,group,tuples_to_remove_dict[group],self.file_remove_callback,self.crc_remove_callback)
+                    dude_core.remove_from_data_pool(size,group,tuples_to_remove_dict[group],self.file_remove_callback,self.group_remove_callback)
 
                 self.data_precalc()
 
@@ -1929,7 +1946,7 @@ class GuiDuplicatesMixin:
 
                 if item_to_select:
                     #group node moze zniknac - trzeba zupdejtowac SelXxx
-                    self.crc_select_and_focus(item_to_select,True)
+                    self.group_select_and_focus(item_to_select,True)
                 else:
                     self.initial_focus()
 
@@ -1961,14 +1978,14 @@ class GuiDuplicatesMixin:
             if incorrect_groups:
                 if skip_incorrect:
 
-                    incorrect_group_str='\n'.join([group if show_full_crc else group[:dude_core.crc_cut_len] for group in incorrect_groups ])
+                    incorrect_group_str='\n'.join([group if show_full_hash else group[:dude_core.file_hash_cut_len] for group in incorrect_groups ])
                     header = STR('Warning !') + f'({NAME[action]}). {problem_header}'
                     message = STR("Option \"Skip groups with invalid selection\" is enabled.\n\nFollowing groups will NOT be processed and remain with markings:\n\n") + str(incorrect_group_str)
 
                     self.get_text_info_dialog().show(header,message)
                     self.store_text_dialog_fields(self.text_info_dialog)
 
-                    self.crc_select_and_focus(incorrect_groups[0],True)
+                    self.group_select_and_focus(incorrect_groups[0],True)
 
                     for group in incorrect_groups:
                         del processed_items[group]
@@ -1984,20 +2001,20 @@ class GuiDuplicatesMixin:
                         header = f'Error ({NAME[action]}). {problem_header}'
                         self.get_info_dialog_on_main().show(header,problem_message)
 
-                    self.crc_select_and_focus(incorrect_groups[0],True)
+                    self.group_select_and_focus(incorrect_groups[0],True)
                     return self.CHECK_ERR
 
             ###############################################################
         else:
-            for crc in processed_items:
-                size = self.crc_to_size[crc]
+            for group_id in processed_items:
+                size = self.hash_to_size[group_id]
 
                 checkres_dict_any = False
                 try:
-                    #(checkres,tuples_to_remove)=dude_core_check_group_files_state(size,crc)
-                    (checkres_dict[crc],tuples_to_remove_dict[crc])=dude_core_check_group_files_state(size,crc)
+                    #(checkres,tuples_to_remove)=dude_core_check_group_files_state(size,group_id)
+                    (checkres_dict[group_id],tuples_to_remove_dict[group_id])=dude_core_check_group_files_state(size,group_id)
 
-                    if checkres_dict[crc]:
+                    if checkres_dict[group_id]:
                         checkres_dict_any = True
                 except Exception as e:
                     self.get_text_info_dialog().show('Error. dude_core_check_group_files_state error.',str(e) )
@@ -2009,21 +2026,21 @@ class GuiDuplicatesMixin:
 
                 orglist=self.tree_children[self.groups_tree]
 
-                for crc in processed_items:
-                    size = self.crc_to_size[crc]
+                for group_id in processed_items:
+                    size = self.hash_to_size[group_id]
 
-                    dude_core.remove_from_data_pool(size,crc,tuples_to_remove_dict[crc],self.file_remove_callback,self.crc_remove_callback)
+                    dude_core.remove_from_data_pool(size,group_id,tuples_to_remove_dict[group_id],self.file_remove_callback,self.group_remove_callback)
 
                 self.data_precalc()
 
                 newlist=self.tree_children[self.groups_tree]
-                item_to_select = self.get_closest_in_groups(orglist,crc,newlist)
+                item_to_select = self.get_closest_in_groups(orglist,group_id,newlist)
 
                 self.reset_sels()
 
                 if item_to_select:
-                    #crc node moze zniknac - trzeba zupdejtowac SelXxx
-                    self.crc_select_and_focus(item_to_select,True)
+                    #group_id node moze zniknac - trzeba zupdejtowac SelXxx
+                    self.group_select_and_focus(item_to_select,True)
                 else:
                     self.initial_focus()
 
@@ -2036,15 +2053,15 @@ class GuiDuplicatesMixin:
             incorrect_groups=[]
             incorrect_groups_append = incorrect_groups.append
             if action==HARDLINK:
-                for crc in processed_items:
-                    if len(processed_items[crc])==1:
-                        incorrect_groups_append(crc)
+                for group_id in processed_items:
+                    if len(processed_items[group_id])==1:
+                        incorrect_groups_append(group_id)
                 problem_header = STR('Single file marked')
                 problem_message = STR("Mark more files\nor enable option:\n\"Skip groups with invalid selection\"")
             else:
-                for crc in processed_items:
-                    if len(remaining_items[crc])==0:
-                        incorrect_groups_append(crc)
+                for group_id in processed_items:
+                    if len(remaining_items[group_id])==0:
+                        incorrect_groups_append(group_id)
 
                 problem_header = STR('All files marked')
                 if action in (SOFTLINK,WIN_LNK):
@@ -2055,18 +2072,18 @@ class GuiDuplicatesMixin:
             if incorrect_groups:
                 if skip_incorrect:
 
-                    incorrect_group_str='\n'.join([crc if show_full_crc else crc[:dude_core.crc_cut_len] for crc in incorrect_groups ])
+                    incorrect_group_str='\n'.join([group_id if show_full_hash else group_id[:dude_core.file_hash_cut_len] for group_id in incorrect_groups ])
                     header = STR('Warning !') + f' ({NAME[action]}). {problem_header}'
                     message = STR('Option "Skip groups with invalid selection" is enabled.\n\nFollowing groups will NOT be processed and remain with markings:') + f"\n\n{incorrect_group_str}"
 
                     self.get_text_info_dialog().show(header,message)
                     self.store_text_dialog_fields(self.text_info_dialog)
 
-                    self.crc_select_and_focus(incorrect_groups[0],True)
+                    self.group_select_and_focus(incorrect_groups[0],True)
 
-                    for crc in incorrect_groups:
-                        del processed_items[crc]
-                        del remaining_items[crc]
+                    for group_id in incorrect_groups:
+                        del processed_items[group_id]
+                        del remaining_items[group_id]
 
                 else:
                     if action==DELETE and self.cfg_get_bool(CFG_ALLOW_DELETE_ALL):
@@ -2078,7 +2095,7 @@ class GuiDuplicatesMixin:
                         header = f'Error ({NAME[action]}). {problem_header}'
                         self.get_info_dialog_on_main().show(header,problem_message)
 
-                    self.crc_select_and_focus(incorrect_groups[0],True)
+                    self.group_select_and_focus(incorrect_groups[0],True)
                     return self.CHECK_ERR
 
         return self.CHECK_OK
@@ -2104,26 +2121,26 @@ class GuiDuplicatesMixin:
                         self.get_info_dialog_on_main().show(title,message)
                         return self.CHECK_ERR
 
-            for crc in processed_items:
-                for item in remaining_items[crc].values():
+            for group_id in processed_items:
+                for item in remaining_items[group_id].values():
                     if res:=self_file_check_state(item):
                         self.get_info_dialog_on_main().show('Error',res+'\n\n' + STR('No action was taken.\n\nAborting. Please repeat scanning or unmark all files and groups affected by other programs.'))
                         l_error('aborting.')
                         return self.CHECK_ERR
         else:
             if action==HARDLINK:
-                for crc,items_dict in processed_items.items():
-                    #kind,size,crc, (pathnr,path,file,ctime,dev,inode)
+                for group_id,items_dict in processed_items.items():
+                    #kind,size,group_id, (pathnr,path,file,ctime,dev,inode)
                     if len({self_groups_tree_item_to_data[item][3][4] for item in items_dict.values()})>1: #dev
                         title=STR("Can't create hardlinks.")
-                        message=STR("Files on multiple devices selected.") + f" Crc:{crc}"
+                        message=STR("Files on multiple devices selected.") + f" group:{group_id}"
                         l_error(title)
                         l_error(message)
                         self.get_info_dialog_on_main().show(title,message)
                         return self.CHECK_ERR
 
-            for crc in processed_items:
-                for item in remaining_items[crc].values():
+            for group_id in processed_items:
+                for item in remaining_items[group_id].values():
                     if res:=self_file_check_state(item):
                         self.get_info_dialog_on_main().show('Error',res+'\n\n' + STR('No action was taken.\n\nAborting. Please repeat scanning or unmark all files and groups affected by other programs.'))
                         l_error('aborting.')
@@ -2138,7 +2155,7 @@ class GuiDuplicatesMixin:
         self.status(STR('confirmation required...'))
         show_full_path=1
 
-        cfg_show_crc_size = self.cfg_get_bool(CFG_CONFIRM_SHOW_CRCSIZE)
+        cfg_show_hash_size = self.cfg_get_bool(CFG_CONFIRM_SHOW_FILE_HASH_SIZE)
         cfg_show_links_targets = self.cfg_get_bool(CFG_CONFIRM_SHOW_LINKSTARGETS)
 
         message=[]
@@ -2162,14 +2179,14 @@ class GuiDuplicatesMixin:
 
         if self.operation_mode in (MODE_SIMILARITY,MODE_GPS):
             for group,items_dict in processed_items.items():
-                crc = group
+                group_id = group
                 message_append('')
 
-                if cfg_show_crc_size:
+                if cfg_show_hash_size:
                     message_append(STR('GROUP:') + group + '|GRAY')
 
                 for index,item in items_dict.items():
-                    kind,size_item,crc_item, (pathnr,path,file,ctime,dev,inode) = self_groups_tree_item_to_data[item]
+                    kind,size_item,group_item, (pathnr,path,file,ctime,dev,inode) = self_groups_tree_item_to_data[item]
                     size_sum += size_item
 
                     if action_is_win_lnk:
@@ -2178,8 +2195,8 @@ class GuiDuplicatesMixin:
                         message_append(space_prefix + (self_item_full_path(item) if show_full_path else file) + '|RED' )
 
                 if softlink_or_win_lnk:
-                    if remaining_items[crc]:
-                        item = remaining_items[crc][0]
+                    if remaining_items[group_id]:
+                        item = remaining_items[group_id][0]
                         if cfg_show_links_targets:
                             message_append('> %s' % (self_item_full_path(item) if show_full_path else self_groups_tree_item_to_data[item][3][2]) ) #file
 
@@ -2215,17 +2232,17 @@ class GuiDuplicatesMixin:
             l_warning('Confirmed.')
 
         else:
-            for crc,items_dict in processed_items.items():
+            for group_id,items_dict in processed_items.items():
                 message_append('')
 
-                size=self.crc_to_size[crc]
+                size=self.hash_to_size[group_id]
 
-                if cfg_show_crc_size:
-                    message_append('CRC:' + crc + ' size:' + bytes_to_str(size) + '|GRAY')
+                if cfg_show_hash_size:
+                    message_append(STR('File hash:') + group_id + ' size:' + bytes_to_str(size) + '|GRAY')
 
                 for index,item in items_dict.items():
                     size_sum += size
-                    kind,size_item,crc_item, (pathnr,path,file,ctime,dev,inode) = self_groups_tree_item_to_data[item]
+                    kind,size_item,group_item, (pathnr,path,file,ctime,dev,inode) = self_groups_tree_item_to_data[item]
 
                     if action_is_win_lnk:
                         message_append(space_prefix + (self_item_full_path(item) if show_full_path else file) + '(.lnk)|RED' )
@@ -2233,8 +2250,8 @@ class GuiDuplicatesMixin:
                         message_append(space_prefix + (self_item_full_path(item) if show_full_path else file) + '|RED' )
 
                 if softlink_or_win_lnk:
-                    if remaining_items[crc]:
-                        item = remaining_items[crc][0]
+                    if remaining_items[group_id]:
+                        item = remaining_items[group_id][0]
                         if cfg_show_links_targets:
                             message_append('> %s' % (self_item_full_path(item) if show_full_path else self_groups_tree_item_to_data[item][3][2]) ) #file
 
@@ -2362,7 +2379,7 @@ class GuiDuplicatesMixin:
         directories_to_check_add = directories_to_check.add
 
         self_file_remove_callback_schedule = self.file_remove_callback_schedule
-        self_crc_remove_callback_schedule=self.crc_remove_callback_schedule
+        self_group_remove_callback_schedule=self.group_remove_callback_schedule
 
         if action==DELETE:
             if self.operation_mode in (MODE_SIMILARITY,MODE_GPS):
@@ -2396,7 +2413,7 @@ class GuiDuplicatesMixin:
 
                     dummy_size=''
 
-                    if resmsg:=dude_core_delete_file_wrapper(dummy_size,group,tuples_to_delete,to_trash,self_file_remove_callback_schedule,self_crc_remove_callback_schedule,True):
+                    if resmsg:=dude_core_delete_file_wrapper(dummy_size,group,tuples_to_delete,to_trash,self_file_remove_callback_schedule,self_group_remove_callback_schedule,True):
                         resmsg_str='\n'.join(resmsg)
                         l_error(resmsg_str)
                         end_message_list_append(resmsg_str)
@@ -2404,13 +2421,13 @@ class GuiDuplicatesMixin:
                         if abort_on_error:
                             break
             else:
-                for crc,items_dict in processed_items.items():
+                for group_id,items_dict in processed_items.items():
                     tuples_to_delete=set()
                     tuples_to_delete_add = tuples_to_delete.add
-                    size = self.crc_to_size[crc]
+                    size = self.hash_to_size[group_id]
 
                     self.process_files_core_info0 = f'size:{bytes_to_str(size)}'
-                    self.process_files_core_info1 = f'crc:{crc}'
+                    self.process_files_core_info1 = f'group_id:{group_id}'
 
                     for item in items_dict.values():
                         index_tuple=self_groups_tree_item_to_data[item][3]
@@ -2429,7 +2446,7 @@ class GuiDuplicatesMixin:
                             if path:
                                 directories_to_check_add( tuple( [pathnr] + path.strip(sep).split(sep) ) )
 
-                    if resmsg:=dude_core_delete_file_wrapper(size,crc,tuples_to_delete,to_trash,self_file_remove_callback_schedule,self_crc_remove_callback_schedule):
+                    if resmsg:=dude_core_delete_file_wrapper(size,group_id,tuples_to_delete,to_trash,self_file_remove_callback_schedule,self_group_remove_callback_schedule):
                         resmsg_str='\n'.join(resmsg)
                         l_error(resmsg_str)
                         end_message_list_append(resmsg_str)
@@ -2465,13 +2482,13 @@ class GuiDuplicatesMixin:
 
         elif action==SOFTLINK:
             do_rel_symlink = self.cfg_get_bool(CFG_KEY_REL_SYMLINKS)
-            for crc,items_dict in processed_items.items():
+            for group_id,items_dict in processed_items.items():
                 self.process_files_core_perc_1 = self.process_files_size_sum*100/self.process_files_total_size
                 self.process_files_core_perc_2 = self.process_files_counter*100/self.process_files_total
 
                 self.process_files_counter+=1
 
-                to_keep_item=remaining_items[crc][0]
+                to_keep_item=remaining_items[group_id][0]
 
                 index_tuple_ref=self_groups_tree_item_to_data[to_keep_item][3]
                 size=self_groups_tree_item_to_data[to_keep_item][1]
@@ -2479,9 +2496,9 @@ class GuiDuplicatesMixin:
 
                 self.process_files_core_info0 = f'size:{bytes_to_str(size)}'
 
-                self.process_files_core_info1 = f'crc:{crc}'
+                self.process_files_core_info1 = f'group_id:{group_id}'
 
-                if resmsg:=dude_core_link_wrapper(SOFTLINK, do_rel_symlink, size,crc, index_tuple_ref, [self_groups_tree_item_to_data[item][3] for item in items_dict.values() ],to_trash,self_file_remove_callback_schedule,self_crc_remove_callback_schedule ):
+                if resmsg:=dude_core_link_wrapper(SOFTLINK, do_rel_symlink, size,group_id, index_tuple_ref, [self_groups_tree_item_to_data[item][3] for item in items_dict.values() ],to_trash,self_file_remove_callback_schedule,self_group_remove_callback_schedule ):
                     l_error(resmsg)
 
                     end_message_list_append(resmsg)
@@ -2490,22 +2507,22 @@ class GuiDuplicatesMixin:
                         break
 
         elif action==WIN_LNK:
-            for crc,items_dict in processed_items.items():
+            for group_id,items_dict in processed_items.items():
                 self.process_files_core_perc_1 = self.process_files_size_sum*100/self.process_files_total_size
                 self.process_files_core_perc_2 = self.process_files_counter*100/self.process_files_total
 
                 self.process_files_counter+=1
 
-                to_keep_item=remaining_items[crc][0]
+                to_keep_item=remaining_items[group_id][0]
 
                 index_tuple_ref=self_groups_tree_item_to_data[to_keep_item][3]
                 size=self_groups_tree_item_to_data[to_keep_item][1]
                 self.process_files_size_sum+=size
 
                 self.process_files_core_info0 = f'size:{bytes_to_str(size)}'
-                self.process_files_core_info1 = f'crc:{crc}'
+                self.process_files_core_info1 = f'group_id:{group_id}'
 
-                if resmsg:=dude_core_link_wrapper(WIN_LNK, False, size,crc, index_tuple_ref, [self_groups_tree_item_to_data[item][3] for item in items_dict.values() ],to_trash,self_file_remove_callback_schedule,self_crc_remove_callback_schedule ):
+                if resmsg:=dude_core_link_wrapper(WIN_LNK, False, size,group_id, index_tuple_ref, [self_groups_tree_item_to_data[item][3] for item in items_dict.values() ],to_trash,self_file_remove_callback_schedule,self_group_remove_callback_schedule ):
                     l_error(resmsg)
 
                     end_message_list_append(resmsg)
@@ -2514,7 +2531,7 @@ class GuiDuplicatesMixin:
                         break
 
         elif action==HARDLINK:
-            for crc,items_dict in processed_items.items():
+            for group_id,items_dict in processed_items.items():
                 self.process_files_core_perc_1 = self.process_files_size_sum*100/self.process_files_total_size
                 self.process_files_core_perc_2 = self.process_files_counter*100/self.process_files_total
 
@@ -2526,9 +2543,9 @@ class GuiDuplicatesMixin:
                 self.process_files_size_sum+=size
 
                 self.process_files_core_info0 = f'size:{bytes_to_str(size)}'
-                self.process_files_core_info1 = f'crc:{crc}'
+                self.process_files_core_info1 = f'group_id:{group_id}'
 
-                if resmsg:=dude_core_link_wrapper(HARDLINK, False, size,crc, index_tuple_ref, [self_groups_tree_item_to_data[item][3] for index,item in items_dict.items() if index!=0 ],to_trash,self_file_remove_callback_schedule,self_crc_remove_callback_schedule ):
+                if resmsg:=dude_core_link_wrapper(HARDLINK, False, size,group_id, index_tuple_ref, [self_groups_tree_item_to_data[item][3] for index,item in items_dict.items() if index!=0 ],to_trash,self_file_remove_callback_schedule,self_group_remove_callback_schedule ):
                     l_error(resmsg)
 
                     end_message_list_append(resmsg)
@@ -2572,11 +2589,11 @@ class GuiDuplicatesMixin:
         self_tagged = self.tagged
         self_tree_children_sub = self.tree_children_sub
 
-        org_sel_crc = self.sel_crc
+        org_sel_group_id = self.sel_group_id
 
-        for crc in processed_items:
-            remaining_items[crc]=dict(enumerate([item for item in self_tree_children_sub[crc] if item not in self_tagged]))
-            #{index:item for index,item in enumerate( [item for item in self_tree_children_sub[crc] if item not in self_tagged] ) }
+        for group_id in processed_items:
+            remaining_items[group_id]=dict(enumerate([item for item in self_tree_children_sub[group_id] if item not in self_tagged]))
+            #{index:item for index,item in enumerate( [item for item in self_tree_children_sub[group_id] if item not in self_tagged] ) }
 
         check=self.process_files_check_correctness(action,processed_items,remaining_items)
 
@@ -2615,12 +2632,12 @@ class GuiDuplicatesMixin:
 
         item_to_select=None
 
-        processed_items_list = [item for crc,index_dict in processed_items.items() for index,item in index_dict.items()]
+        processed_items_list = [item for group_id,index_dict in processed_items.items() for index,item in index_dict.items()]
 
         if tree==self.groups_tree:
             orglist=self.tree_children[self.groups_tree]
 
-            item_to_select = self.sel_crc
+            item_to_select = self.sel_group_id
 
             self_my_next_dict_tree = self.my_next_dict[tree]
             while True:
@@ -2643,14 +2660,14 @@ class GuiDuplicatesMixin:
             except :
                 org_sel_file=None
 
-        self.process_files_total = len([item for crc,items_dict in processed_items.items() for item in items_dict.values()])
+        self.process_files_total = len([item for group_id,items_dict in processed_items.items() for item in items_dict.values()])
 
         if self.operation_mode in (MODE_SIMILARITY,MODE_GPS):
             self_groups_tree_item_to_data = self.groups_tree_item_to_data
-            #kind,size_item,crc_item, (pathnr,path,file,ctime,dev,inode) = self_groups_tree_item_to_data[item] for index,item in items_dict.items()
+            #kind,size_item,group_item, (pathnr,path,file,ctime,dev,inode) = self_groups_tree_item_to_data[item] for index,item in items_dict.items()
             self.process_files_total_size = sum([self_groups_tree_item_to_data[item][1] for group,items_dict in processed_items.items() for item in items_dict.values()])
         else:
-            self.process_files_total_size = sum([self.crc_to_size[crc] for crc,items_dict in processed_items.items() for item in items_dict.values()])
+            self.process_files_total_size = sum([self.hash_to_size[group_id] for group_id,items_dict in processed_items.items() for item in items_dict.values()])
 
         self.process_files_total_size_str = bytes_to_str(self.process_files_total_size)
 
@@ -2692,12 +2709,12 @@ class GuiDuplicatesMixin:
 
         def something_to_delete_check():
             while self.file_remove_callback_deque:
-                size,crc,index_tuple = self.file_remove_callback_deque.popleft()
-                self.file_remove_callback(size,crc,index_tuple)
+                size,group_id,index_tuple = self.file_remove_callback_deque.popleft()
+                self.file_remove_callback(size,group_id,index_tuple)
 
-            while self.crc_remove_callback_deque:
-                crc = self.crc_remove_callback_deque.popleft()
-                self.crc_remove_callback(crc)
+            while self.group_remove_callback_deque:
+                group_id = self.group_remove_callback_deque.popleft()
+                self.group_remove_callback(group_id)
 
         #############################################
         while run_processing_thread_is_alive():
@@ -2747,11 +2764,11 @@ class GuiDuplicatesMixin:
 
         if tree==self.groups_tree:
             newlist=self.tree_children[self.groups_tree]
-            item_to_select = self.get_closest_in_groups(orglist,crc,newlist)
+            item_to_select = self.get_closest_in_groups(orglist,group_id,newlist)
 
-            if self.sel_crc:
-                if tree.exists(self.sel_crc):
-                    item_to_select=self.sel_crc
+            if self.sel_group_id:
+                if tree.exists(self.sel_group_id):
+                    item_to_select=self.sel_group_id
 
             if item_to_select:
                 l_info('updating groups : %s',item_to_select)
@@ -2816,22 +2833,22 @@ class GuiDuplicatesMixin:
     def clip_copy_full_path_with_file(self):
         if self.sel_path_full and self.sel_file:
             self.clip_copy(path_join(self.sel_path_full,self.sel_file))
-        elif self.sel_crc:
-            self.clip_copy(self.sel_crc)
+        elif self.sel_group_id:
+            self.clip_copy(self.sel_group_id)
 
     @logwrapper
     def clip_copy_full(self):
         if self.sel_path_full:
             self.clip_copy(self.sel_path_full)
-        elif self.sel_crc:
-            self.clip_copy(self.sel_crc)
+        elif self.sel_group_id:
+            self.clip_copy(self.sel_group_id)
 
     @logwrapper
     def clip_copy_file(self):
         if self.sel_file:
             self.clip_copy(self.sel_file)
-        elif self.sel_crc:
-            self.clip_copy(self.sel_crc)
+        elif self.sel_group_id:
+            self.clip_copy(self.sel_group_id)
 
     @logwrapper
     def clip_copy(self,what):
@@ -2882,7 +2899,7 @@ class GuiDuplicatesMixin:
             self.enter_dir(normpath(str(Path(self.sel_path_full).parent.absolute())),tail)
         elif self.sel_kind in (self.DIR,self.DIRLINK):
             self.enter_dir(self.sel_path_full+self.sel_file if self.sel_path_full=='/' else sep.join([self.sel_path_full,self.sel_file]),'..' )
-        elif self.sel_kind!=self.CRC:
+        elif self.sel_kind!=self.HASH_GROUP:
             self.open_file()
 
     def system_wrapper(self,to_open):
@@ -2904,7 +2921,7 @@ class GuiDuplicatesMixin:
         tree=self.sel_tree
 
         params=[]
-        if tree.set(self.sel_item,'kind')==self.CRC:
+        if tree.set(self.sel_item,'kind')==self.HASH_GROUP:
             self.status(STR('Opening folders(s)'))
             for item in self.tree_children_sub[self.sel_item]:
                 pathnr=int(tree.set(item,'pathnr'))

@@ -665,14 +665,16 @@ class FindEntryDialog(CheckboxEntryDialogQuestion):
             print(e)
 
 class SFrame(Frame):
-    def __init__(self, parent,bg,width=200,height=100):
+    def __init__(self, parent,bg,width=200,height=100,auto_hide_scrollbar=True):
         super().__init__(parent,bg=bg)
 
         self.windows = bool(os_name=='nt')
+        self.auto_hide_scrollbar=auto_hide_scrollbar
 
         self.canvas = Canvas(self, bd=0, bg=bg,highlightcolor=bg,width=width,height=height,relief='flat')
         self.f = Frame(self.canvas, bg=bg,takefocus=False)
         self.vsb = Scrollbar(self, orient="vertical", command=self.yview)
+        self.scrollbar_visible=True
         self.canvas.configure(yscrollcommand=self.yscrollcommand)
         #self.canvas.configure(yscrollcommand=self.vsb.set)
         self.canvas.configure(highlightthickness=0,takefocus=False)
@@ -690,13 +692,20 @@ class SFrame(Frame):
         self.frame_conf(None)
 
     def yscrollcommand(self,v1,v2):
-        #self.vsb.set(v1,v2)
-
-        if v1=='0.0' and v2=='1.0':
-            self.vsb.pack_forget()
-        else:
+        if not self.auto_hide_scrollbar:
             self.vsb.set(v1,v2)
-            self.vsb.pack(side="right", fill="y")
+            return
+
+        scrollbar_visible=v1!='0.0' or v2!='1.0'
+        if scrollbar_visible:
+            self.vsb.set(v1,v2)
+
+        if scrollbar_visible!=self.scrollbar_visible:
+            self.scrollbar_visible=scrollbar_visible
+            if scrollbar_visible:
+                self.vsb.pack(side="right", fill="y")
+            else:
+                self.vsb.pack_forget()
 
     def yview(self,*args,**kwargs):
         self.canvas.yview(*args,**kwargs)

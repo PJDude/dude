@@ -44,7 +44,7 @@ if os_name=='nt':
     from subprocess import CREATE_NO_WINDOW
 
 from sys import exit as sys_exit
-from pickle import dumps,loads
+from msgpack import packb as msgpack_packb,unpackb as msgpack_unpackb
 from zstandard import ZstdCompressor,ZstdDecompressor
 
 from pi_heif import register_heif_opener
@@ -108,7 +108,119 @@ def str_to_bytes(string):
 def fnumber(num):
     return str(format(num,',d').replace(',',' '))
 
-class CRCThreadedCalc:
+CACHE_FORMAT_MAGIC='dude-cache'
+CACHE_FORMAT_VERSION=1
+
+def _cache_unpack_payload(data,cache_type):
+    payload=msgpack_unpackb(data,raw=False,strict_map_key=True)
+    if not isinstance(payload,dict) or \
+            payload.get('format')!=CACHE_FORMAT_MAGIC or \
+            payload.get('version')!=CACHE_FORMAT_VERSION or \
+            payload.get('type')!=cache_type:
+        raise ValueError(f'unsupported {cache_type} cache format')
+    return payload
+
+def _cache_int(value):
+    if isinstance(value,bool) or not isinstance(value,int):
+        raise ValueError('invalid integer in cache')
+    return value
+
+def encode_file_hash_cache(cache):
+    entries=[
+        [inode,mtime,file_hash]
+        for (inode,mtime),file_hash in cache.items()
+    ]
+    return msgpack_packb({
+        'format':CACHE_FORMAT_MAGIC,
+        'version':CACHE_FORMAT_VERSION,
+        'type':'file_hash',
+        'entries':entries,
+    },use_bin_type=True)
+
+def decode_file_hash_cache(data):
+    payload=_cache_unpack_payload(data,'file_hash')
+    entries=payload.get('entries')
+    if not isinstance(entries,list):
+        raise ValueError('invalid file hash cache entries')
+
+    cache={}
+    for entry in entries:
+        if not isinstance(entry,list) or len(entry)!=3:
+            raise ValueError('invalid file hash cache entry')
+        inode,mtime,file_hash=entry
+        if not isinstance(file_hash,str):
+            raise ValueError('invalid file hash cache hash')
+        cache[(_cache_int(inode),_cache_int(mtime))]=file_hash
+    return cache
+
+def encode_images_data_cache(cache):
+    hashes=[
+        [dev,inode,mtime,hash_size,rotation,[bool(bit) for bit in ihash]]
+        for (dev,inode,mtime,hash_size,rotation),ihash in cache['hashes'].items()
+    ]
+    gps=[
+        [dev,inode,mtime,None if coordinates is None else list(coordinates)]
+        for (dev,inode,mtime),coordinates in cache['gps'].items()
+    ]
+    dimensions=[
+        [dev,inode,mtime,width,height]
+        for (dev,inode,mtime),(width,height) in cache['dimensions'].items()
+    ]
+    return msgpack_packb({
+        'format':CACHE_FORMAT_MAGIC,
+        'version':CACHE_FORMAT_VERSION,
+        'type':'images',
+        'hashes':hashes,
+        'gps':gps,
+        'dimensions':dimensions,
+    },use_bin_type=True)
+
+def decode_images_data_cache(data):
+    payload=_cache_unpack_payload(data,'images')
+    cache=defaultdict(dict)
+
+    hashes=payload.get('hashes')
+    if not isinstance(hashes,list):
+        raise ValueError('invalid image hash cache entries')
+    for entry in hashes:
+        if not isinstance(entry,list) or len(entry)!=6 or not isinstance(entry[5],list):
+            raise ValueError('invalid image hash cache entry')
+        dev,inode,mtime,hash_size,rotation,bits=entry
+        if not all(type(bit) is bool for bit in bits):
+            raise ValueError('invalid image hash bits')
+        cache['hashes'][(
+            _cache_int(dev),_cache_int(inode),_cache_int(mtime),
+            _cache_int(hash_size),_cache_int(rotation),
+        )]=tuple(bits)
+
+    gps=payload.get('gps')
+    if not isinstance(gps,list):
+        raise ValueError('invalid GPS cache entries')
+    for entry in gps:
+        if not isinstance(entry,list) or len(entry)!=4:
+            raise ValueError('invalid GPS cache entry')
+        dev,inode,mtime,coordinates=entry
+        if coordinates is not None:
+            if not isinstance(coordinates,list) or len(coordinates)!=2 or \
+                    not all(isinstance(value,(int,float)) and not isinstance(value,bool) for value in coordinates):
+                raise ValueError('invalid GPS coordinates')
+            coordinates=tuple(coordinates)
+        cache['gps'][(_cache_int(dev),_cache_int(inode),_cache_int(mtime))]=coordinates
+
+    dimensions=payload.get('dimensions')
+    if not isinstance(dimensions,list):
+        raise ValueError('invalid image dimensions cache entries')
+    for entry in dimensions:
+        if not isinstance(entry,list) or len(entry)!=5:
+            raise ValueError('invalid image dimensions cache entry')
+        dev,inode,mtime,width,height=entry
+        cache['dimensions'][(_cache_int(dev),_cache_int(inode),_cache_int(mtime))]=(
+            _cache_int(width),_cache_int(height),
+        )
+
+    return cache
+
+class FileHashThreadedCalc:
     def __init__(self,log):
         self.log=log
 
@@ -119,13 +231,13 @@ class CRCThreadedCalc:
         self.abort_action=False
         self.started=False
         self.thread = Thread(target=self.calc,daemon=True)
-        self.log.info('CRCThreadedCalc %s initialized',self)
+        self.log.info('FileHashThreadedCalc %s initialized',self)
         self.size_done = 0
         self.files_done = 0
         self.thread_is_alive = self.thread.is_alive
 
     def __del__(self):
-        self.log.info("CRCThreadedCalc %s gets destroyed",self)
+        self.log.info("FileHashThreadedCalc %s gets destroyed",self)
 
     def abort(self):
         self.abort_action=True
@@ -189,11 +301,11 @@ class CRCThreadedCalc:
         sys_exit()  #thread
 
     def start(self):
-        self.log.info('CRCThreadedCalc %s start',self)
+        self.log.info('FileHashThreadedCalc %s start',self)
         return self.thread.start()
 
     def join(self):
-        self.log.info('CRCThreadedCalc %s join',self)
+        self.log.info('FileHashThreadedCalc %s join',self)
         self.thread.join()
 
 windows = bool(os_name=='nt')
@@ -206,7 +318,7 @@ def is_hidden_lin(filepath):
 
 is_hidden = is_hidden_win if windows else is_hidden_lin
 
-MODE_CRC = 0
+MODE_HASH = 0
 MODE_SIMILARITY = 1
 MODE_GPS = 2
 

@@ -13,3 +13,4 @@ pi-heif==1.4.0
 scikit-learn==1.9.1
 pypdf==7.2.0
 pywin32==312; sys.platform == 'win32'
+msgpack==1.2.4

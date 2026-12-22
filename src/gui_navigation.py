@@ -261,7 +261,7 @@ class GuiNavigationMixin:
 
             elif item := tree.identify('item', event.x, event.y):
                 try:
-                    kind,size,crc, (pathnr,path,file,ctime,dev,inode) = self.groups_tree_item_to_data[item]
+                    kind,size,group_id, (pathnr,path,file,ctime,dev,inode) = self.groups_tree_item_to_data[item]
 
                     if col=="#0" :
                         if pathnr:
@@ -273,11 +273,11 @@ class GuiNavigationMixin:
                                 self.tooltip_lab_configure(text=f'{pathnr+1} = {dude_core.scanned_paths[pathnr]}' )
                                 self.tooltip_deiconify()
                             else:
-                                crc=item
+                                group_id=item
                                 if self.operation_mode:
-                                    self.tooltip_lab_configure(text='GROUP: %s' % crc )
+                                    self.tooltip_lab_configure(text='GROUP: %s' % group_id )
                                 else:
-                                    self.tooltip_lab_configure(text='CRC: %s' % crc )
+                                    self.tooltip_lab_configure(text=STR('File hash:') + ' %s' % group_id )
 
                                 self.tooltip_deiconify()
 
@@ -344,7 +344,7 @@ class GuiNavigationMixin:
                     if colname=="file":
                         if self.sel_path_full :
                             try:
-                                #kind,size,crc, (pathnr,path,file,ctime,dev,inode) = self.folder_tree_item_to_data[item]
+                                #kind,size,group_id, (pathnr,path,file,ctime,dev,inode) = self.folder_tree_item_to_data[item]
                                 dev = tree.set(item,'dev')
                                 inode = tree.set(item,'inode')
                                 gps = dude_core.scan_results_image_to_gps[(int(dev),int(inode))]
@@ -450,7 +450,7 @@ class GuiNavigationMixin:
         self.sel_pathnr = None
         self.sel_path = None
         self.sel_file = None
-        self.sel_crc = None
+        self.sel_group_id = None
         self.sel_item = None
         self.toolbar_refresh()
 
@@ -459,7 +459,13 @@ class GuiNavigationMixin:
         self.sel_kind = None
 
     def delete_window_wrapper(self):
-        if not self.block_processing_stack:
+        if (
+            not self.block_processing_stack
+            or all(
+                caller and caller.startswith('pre_show:')
+                for caller in self.block_processing_stack
+            )
+        ):
             self.exit()
         else:
             self.status(STR('WM_DELETE_WINDOW NOT exiting ...'))
@@ -551,7 +557,7 @@ class GuiNavigationMixin:
 
         self_files_of_groups_filtered_by_mode = self.files_of_groups_filtered_by_mode
 
-        crc_shown = list(self_files_of_groups_filtered_by_mode.keys())
+        groups_shown = list(self_files_of_groups_filtered_by_mode.keys())
 
         if self.find_params_changed or self.find_tree != self.sel_tree:
             self.find_result=()
@@ -565,17 +571,17 @@ class GuiNavigationMixin:
 
             if expression:
                 if self.sel_tree==self.groups_tree:
-                    crc_range = self.tree_children[self.groups_tree]
+                    group_range = self.tree_children[self.groups_tree]
 
                     try:
-                        for crc_item in crc_range:
-                            if crc_item in crc_shown:
-                                sub_items = self_files_of_groups_filtered_by_mode[crc_item]
+                        for group_item in group_range:
+                            if group_item in groups_shown:
+                                sub_items = self_files_of_groups_filtered_by_mode[group_item]
 
-                                for item in self.tree_children_sub[crc_item]:
+                                for item in self.tree_children_sub[group_item]:
                                     fullpath = self_item_full_path(item)
                                     if (use_reg_expr and search(expression,fullpath)) or (not use_reg_expr and fnmatch(fullpath,expression) ):
-                                        kind,size,crc, (pathnr,path,file,ctime,dev,inode) = self.groups_tree_item_to_data[item]
+                                        kind,size,group_id, (pathnr,path,file,ctime,dev,inode) = self.groups_tree_item_to_data[item]
                                         if (dev,inode) in sub_items:
                                             items_append(item)
                     except Exception as e:
@@ -625,7 +631,7 @@ class GuiNavigationMixin:
 
     def tag_toggle_selected(self,tree, *items):
         self_FILE=self.FILE
-        self_CRC=self.CRC
+        self_HASH_GROUP=self.HASH_GROUP
         self_invert_mark=self.invert_mark
 
         self_groups_tree_item=self.groups_tree.item
@@ -639,33 +645,33 @@ class GuiNavigationMixin:
                     self_folder_tree_item(item,tags=self_groups_tree_item(item)['tags'])
                 except Exception :
                     pass
-            elif tree_set(item,'kind')==self_CRC:
+            elif tree_set(item,'kind')==self_HASH_GROUP:
                 self.tag_toggle_selected(tree, *self.tree_children_sub[item] )
 
         self.calc_mark_stats_groups()
         self.calc_mark_stats_folder()
 
     @block
-    def goto_next_prev_crc(self,direction):
+    def goto_next_prev_group(self,direction):
         status = STR('selecting next group') if direction==1 else STR('selecting prev group')
 
         tree=self.groups_tree
-        self_CRC = self.CRC
+        self_HASH_GROUP = self.HASH_GROUP
         tree_set = tree.set
 
         if not self.sel_item:
             self.status(STR('no items'))
             return
 
-        self_sel_item = current_item = self.sel_item if tree_set(self.sel_item,'kind')==self_CRC else self.sel_crc
+        self_sel_item = current_item = self.sel_item if tree_set(self.sel_item,'kind')==self_HASH_GROUP else self.sel_group_id
 
         move_dict = self.my_next_dict[tree] if direction==1 else self.my_prev_dict[tree]
 
         while current_item:
             current_item = move_dict[current_item]
 
-            if tree_set(current_item,'kind')==self_CRC:
-                self.crc_select_and_focus_child(current_item)
+            if tree_set(current_item,'kind')==self_HASH_GROUP:
+                self.group_select_and_focus_child(current_item)
                 self.status(status)
 
                 break
@@ -703,10 +709,10 @@ class GuiNavigationMixin:
                 break
 
     @catched
-    def goto_first_last_crc(self,index):
+    def goto_first_last_group(self,index):
         if children := self.tree_children[self.groups_tree]:
             if next_item:=children[index]:
-                self.crc_select_and_focus_child(next_item)
+                self.group_select_and_focus_child(next_item)
 
     @catched
     def goto_first_last_dir_entry(self,index):
@@ -764,18 +770,18 @@ class GuiNavigationMixin:
 
                 elif key in ("Prior","Next"):
                     if tree==self.groups_tree:
-                        self.goto_next_prev_crc(self.KEY_DIRECTION[key])
+                        self.goto_next_prev_group(self.KEY_DIRECTION[key])
                     else:
                         self.goto_next_prev_duplicate_in_folder(self.KEY_DIRECTION[key])
                 elif key in ("Home","End"):
                     if tree==self.groups_tree:
-                        self.goto_first_last_crc(self.KEY_DIRECTION[key])
+                        self.goto_first_last_group(self.KEY_DIRECTION[key])
                     else:
                         self.goto_first_last_dir_entry(self.KEY_DIRECTION[key])
                 elif key == "space":
                     if item:
                         if tree==self.groups_tree:
-                            if self.sel_kind==self.CRC:
+                            if self.sel_kind==self.HASH_GROUP:
                                 self.tag_toggle_selected(tree,*self.tree_children_sub[item])
                             else:
                                 self.tag_toggle_selected(tree,item)
@@ -979,26 +985,26 @@ class GuiNavigationMixin:
             tree.see(downnode)
             tree.update()
 
-    def crc_select_and_focus(self,crc,try_to_show_all=False):
+    def group_select_and_focus(self,group_id,try_to_show_all=False):
         if try_to_show_all:
-            self.groups_tree_see(self.tree_children_sub[crc][-1])
+            self.groups_tree_see(self.tree_children_sub[group_id][-1])
             self.groups_tree.update()
 
         self.groups_tree.focus_set()
-        self.groups_tree_focus(crc)
-        self.groups_tree_see(crc)
+        self.groups_tree_focus(group_id)
+        self.groups_tree_see(group_id)
 
         self.groups_tree.update()
-        self.groups_tree_sel_change(crc)
+        self.groups_tree_sel_change(group_id)
 
-    def crc_select_and_focus_child(self,crc):
+    def group_select_and_focus_child(self,group_id):
         self.groups_tree.focus_set()
 
-        self.groups_tree_see(self.tree_children_sub[crc][-1])
+        self.groups_tree_see(self.tree_children_sub[group_id][-1])
         self.groups_tree.update()
 
         tree = self.groups_tree
-        first_child = self.my_next_dict[tree][crc]
+        first_child = self.my_next_dict[tree][group_id]
 
         self.selected[tree] = self.sel_item = first_child
         tree.focus(first_child)
@@ -1277,9 +1283,9 @@ class GuiNavigationMixin:
 
         try:
             if group_tree:
-                kind,size,crc, (pathnr,path,file,ctime,dev,inode) = self.groups_tree_item_to_data[item]
+                kind,size,group_id, (pathnr,path,file,ctime,dev,inode) = self.groups_tree_item_to_data[item]
             else:
-                file,kind,crc = self.current_folder_items_dict[item]
+                file,kind,group_id = self.current_folder_items_dict[item]
         except:
             return None
 
@@ -1339,14 +1345,14 @@ class GuiNavigationMixin:
         if change_status_line :
             self.status()
 
-        kind,size,crc, (pathnr,path,file,ctime,dev,inode) = self.groups_tree_item_to_data[item]
+        kind,size,group_id, (pathnr,path,file,ctime,dev,inode) = self.groups_tree_item_to_data[item]
 
-        #print(kind,size,crc,pathnr,path,file,ctime,dev,inode)
+        #print(kind,size,group_id,pathnr,path,file,ctime,dev,inode)
 
         self.sel_file = file
 
-        if self.sel_crc != crc:
-            self.sel_crc = crc
+        if self.sel_group_id != group_id:
+            self.sel_group_id = group_id
 
             self.dominant_groups_index={0:-1,1:-1}
 
@@ -1354,7 +1360,7 @@ class GuiNavigationMixin:
             if self.find_tree==self.folder_tree:
                 self.find_result=()
 
-            if pathnr is not None: #non crc node , may be 0
+            if pathnr is not None: #non group_id node , may be 0
                 self.sel_pathnr,self.sel_path = pathnr,path
                 self.sel_path_set(dude_core.scanned_paths[pathnr]+path)
             else :
@@ -1407,7 +1413,7 @@ class GuiNavigationMixin:
 
         self.sel_item = item
 
-        self.sel_file,self.sel_kind,self.sel_crc = self.current_folder_items_dict[item]
+        self.sel_file,self.sel_kind,self.sel_group_id = self.current_folder_items_dict[item]
 
         kind = self.sel_kind
 
@@ -1474,32 +1480,32 @@ class GuiNavigationMixin:
         pop_add_command = pop.add_command
 
         file_actions_state=('disabled',item_actions_state)[self.sel_kind in (self.FILE,self.SINGLE,self.SINGLEHARDLINKED) ]
-        file_or_dir_actions_state=('disabled',item_actions_state)[self.sel_kind in (self.FILE,self.SINGLE,self.SINGLEHARDLINKED,self.DIR,self.DIRLINK,self.UPDIR,self.CRC) ]
+        file_or_dir_actions_state=('disabled',item_actions_state)[self.sel_kind in (self.FILE,self.SINGLE,self.SINGLEHARDLINKED,self.DIR,self.DIRLINK,self.UPDIR,self.HASH_GROUP) ]
 
-        parent_dir_state = ('disabled','normal')[self.two_dots_condition(self.sel_path_full) and self.sel_kind!=self.CRC]
+        parent_dir_state = ('disabled','normal')[self.two_dots_condition(self.sel_path_full) and self.sel_kind!=self.HASH_GROUP]
 
         if tree==self.groups_tree:
             self_tagged = self.tagged
             anything_tagged = bool(self_tagged)
             self_tree_children_sub = self.tree_children_sub\
 
-            any_not_marked_crc = bool(self.sel_crc) and any( {True for item in self_tree_children_sub[self.sel_crc] if item not in self_tagged} )
-            any_marked_crc = bool(self.sel_crc) and any( {True for item in self_tree_children_sub[self.sel_crc] if item in self_tagged} )
-            any_not_marked = any( {True for crc in self.tree_children[self.groups_tree] for item in self_tree_children_sub[crc] if item not in self_tagged} )
+            any_not_marked_group = bool(self.sel_group_id) and any( {True for item in self_tree_children_sub[self.sel_group_id] if item not in self_tagged} )
+            any_marked_group = bool(self.sel_group_id) and any( {True for item in self_tree_children_sub[self.sel_group_id] if item in self_tagged} )
+            any_not_marked = any( {True for group_id in self.tree_children[self.groups_tree] for item in self_tree_children_sub[group_id] if item not in self_tagged} )
 
-            any_mark_in_curr_crc = bool(self.sel_crc) and any( {True for item in self.tree_children_sub[self.sel_crc] if item in self_tagged} )
-            any_mark_in_curr_crc_state = ('disabled','normal')[any_mark_in_curr_crc]
-            any_mark_in_curr_crc_state_and_crc = ('disabled','normal')[any_mark_in_curr_crc and not self.operation_mode]
+            any_mark_in_curr_group = bool(self.sel_group_id) and any( {True for item in self.tree_children_sub[self.sel_group_id] if item in self_tagged} )
+            any_mark_in_curr_group_state = ('disabled','normal')[any_mark_in_curr_group]
+            any_mark_in_curr_group_state_and_group = ('disabled','normal')[any_mark_in_curr_group and not self.operation_mode]
 
-            any_not_mark_in_curr_crc = bool(self.sel_crc) and any( {True for item in self.tree_children_sub[self.sel_crc] if item not in self_tagged} )
-            any_not_mark_in_curr_crc_state = ('disabled','normal')[any_not_mark_in_curr_crc]
+            any_not_mark_in_curr_group = bool(self.sel_group_id) and any( {True for item in self.tree_children_sub[self.sel_group_id] if item not in self_tagged} )
+            any_not_mark_in_curr_group_state = ('disabled','normal')[any_not_mark_in_curr_group]
 
 
-            non_crc_mode_state_mark=('disabled','normal')[any_not_marked_crc and self.operation_mode in (MODE_SIMILARITY,MODE_GPS)]
-            non_crc_mode_state_unmark=('disabled','normal')[any_marked_crc and self.operation_mode in (MODE_SIMILARITY,MODE_GPS)]
+            non_group_mode_state_mark=('disabled','normal')[any_not_marked_group and self.operation_mode in (MODE_SIMILARITY,MODE_GPS)]
+            non_group_mode_state_unmark=('disabled','normal')[any_marked_group and self.operation_mode in (MODE_SIMILARITY,MODE_GPS)]
 
-            non_crc_mode_state_mark_all=('disabled','normal')[any_not_marked and self.operation_mode in (MODE_SIMILARITY,MODE_GPS)]
-            non_crc_mode_state_unmark_all=('disabled','normal')[anything_tagged and self.operation_mode in (MODE_SIMILARITY,MODE_GPS)]
+            non_group_mode_state_mark_all=('disabled','normal')[any_not_marked and self.operation_mode in (MODE_SIMILARITY,MODE_GPS)]
+            non_group_mode_state_unmark_all=('disabled','normal')[anything_tagged and self.operation_mode in (MODE_SIMILARITY,MODE_GPS)]
 
             c_local = Menu(pop,tearoff=0,bg=self.bg_color)
             c_local_add_command = c_local.add_command
@@ -1509,11 +1515,11 @@ class GuiNavigationMixin:
 
             c_local_add_command(label = STR("Toggle Mark"),  command = lambda : self.tag_toggle_selected(tree,self.sel_item),accelerator="space", image = self.ico_empty,compound='left')
             c_local_add_separator()
-            c_local_add_command(label = STR("Mark all files"),        command = lambda : self.mark_in_group(self.set_mark),accelerator="A", image = self.ico_empty,compound='left',state = any_not_mark_in_curr_crc_state)
-            c_local_add_command(label = STR("Unmark all files"),        command = lambda : self.mark_in_group(self.unset_mark),accelerator="N", image = self.ico_empty,compound='left', state = any_mark_in_curr_crc_state)
+            c_local_add_command(label = STR("Mark all files"),        command = lambda : self.mark_in_group(self.set_mark),accelerator="A", image = self.ico_empty,compound='left',state = any_not_mark_in_curr_group_state)
+            c_local_add_command(label = STR("Unmark all files"),        command = lambda : self.mark_in_group(self.unset_mark),accelerator="N", image = self.ico_empty,compound='left', state = any_mark_in_curr_group_state)
             c_local_add_separator()
-            c_local_add_command(label = STR('Mark By expression') + ' ...',command = lambda : self.mark_expression(self.set_mark,STR('Mark files'),False),accelerator="+", image = self.ico_empty,compound='left',state = any_not_mark_in_curr_crc_state)
-            c_local_add_command(label = STR('Unmark By expression') +' ...',command = lambda : self.mark_expression(self.unset_mark,STR('Unmark files'),False),accelerator="-", image = self.ico_empty,compound='left', state = any_mark_in_curr_crc_state)
+            c_local_add_command(label = STR('Mark By expression') + ' ...',command = lambda : self.mark_expression(self.set_mark,STR('Mark files'),False),accelerator="+", image = self.ico_empty,compound='left',state = any_not_mark_in_curr_group_state)
+            c_local_add_command(label = STR('Unmark By expression') +' ...',command = lambda : self.mark_expression(self.unset_mark,STR('Unmark files'),False),accelerator="-", image = self.ico_empty,compound='left', state = any_mark_in_curr_group_state)
             c_local_add_separator()
             c_local_add_command(label = STR("Toggle mark on oldest file"),     command = lambda : self.mark_in_group_by_ctime('oldest',self.invert_mark),accelerator="O", image = self.ico_empty,compound='left')
             c_local_add_command(label = STR("Toggle mark on youngest file"),   command = lambda : self.mark_in_group_by_ctime('youngest',self.invert_mark),accelerator="Y", image = self.ico_empty,compound='left')
@@ -1538,12 +1544,12 @@ class GuiNavigationMixin:
             c_local_add_cascade(label = STR("Unmark on scan path"),             menu = unmark_cascade_path, image = self.ico_empty,compound='left')
             c_local_add_separator()
 
-            c_local_add_command(label = STR("Mark biggest files"),             command = lambda : self.mark_in_group_by_size(self.set_mark,True), image = self.ico_empty,compound='left',state = non_crc_mode_state_mark)
-            c_local_add_command(label = STR("Unmark biggest files"),             command = lambda : self.mark_in_group_by_size(self.unset_mark,True), image = self.ico_empty,compound='left',state =  non_crc_mode_state_unmark)
+            c_local_add_command(label = STR("Mark biggest files"),             command = lambda : self.mark_in_group_by_size(self.set_mark,True), image = self.ico_empty,compound='left',state = non_group_mode_state_mark)
+            c_local_add_command(label = STR("Unmark biggest files"),             command = lambda : self.mark_in_group_by_size(self.unset_mark,True), image = self.ico_empty,compound='left',state =  non_group_mode_state_unmark)
             c_local_add_separator()
 
-            c_local_add_command(label = STR("Mark smallest files"),             command = lambda : self.mark_in_group_by_size(self.set_mark,False), image = self.ico_empty,compound='left',state = non_crc_mode_state_mark)
-            c_local_add_command(label = STR("Unmark smallest files"),             command = lambda : self.mark_in_group_by_size(self.unset_mark,False), image = self.ico_empty,compound='left',state =  non_crc_mode_state_unmark_all)
+            c_local_add_command(label = STR("Mark smallest files"),             command = lambda : self.mark_in_group_by_size(self.set_mark,False), image = self.ico_empty,compound='left',state = non_group_mode_state_mark)
+            c_local_add_command(label = STR("Unmark smallest files"),             command = lambda : self.mark_in_group_by_size(self.unset_mark,False), image = self.ico_empty,compound='left',state =  non_group_mode_state_unmark_all)
             c_local_add_separator()
 
             c_local_add_command(label = STR("Hide group"),             command = self.hide_group, image = self.ico_empty,compound='left',accelerator="F12")
@@ -1553,29 +1559,29 @@ class GuiNavigationMixin:
             nothing_tagged = not anything_tagged
 
             anything_tagged_state=('disabled','normal')[anything_tagged]
-            anything_tagged_state_and_crc=('disabled','normal')[anything_tagged and not self.operation_mode]
+            anything_tagged_state_and_group=('disabled','normal')[anything_tagged and not self.operation_mode]
             nothing_tagged_state=('disabled','normal')[nothing_tagged]
 
             anything_tagged_state_win=('disabled','normal')[anything_tagged and windows ]
-            anything_tagged_state_win_and_crc=('disabled','normal')[anything_tagged and windows and not self.operation_mode]
+            anything_tagged_state_win_and_group=('disabled','normal')[anything_tagged and windows and not self.operation_mode]
 
             anything_not_tagged = any( {} )
 
 
             any_not_marked_state = ('disabled','normal')[any_not_marked]
 
-            #nothing_tagged_state_local = ('disabled','normal')[no_mark_in_curr_crc]
+            #nothing_tagged_state_local = ('disabled','normal')[no_mark_in_curr_group]
 
-            anything_tagged_state_win_local=('disabled','normal')[any_mark_in_curr_crc_state and windows ] if self.sel_crc else 'disabled'
-            anything_tagged_state_win_local_and_crc=('disabled','normal')[any_mark_in_curr_crc_state and windows and not self.operation_mode] if self.sel_crc else 'disabled'
+            anything_tagged_state_win_local=('disabled','normal')[any_mark_in_curr_group_state and windows ] if self.sel_group_id else 'disabled'
+            anything_tagged_state_win_local_and_group=('disabled','normal')[any_mark_in_curr_group_state and windows and not self.operation_mode] if self.sel_group_id else 'disabled'
 
-            c_local_add_command(label = STR('Remove Marked Files ...'),command=lambda : self.process_files_in_groups_wrapper(DELETE,0),accelerator="Delete",state=any_mark_in_curr_crc_state, image = self.ico_empty,compound='left')
+            c_local_add_command(label = STR('Remove Marked Files ...'),command=lambda : self.process_files_in_groups_wrapper(DELETE,0),accelerator="Delete",state=any_mark_in_curr_group_state, image = self.ico_empty,compound='left')
             c_local_entryconfig(27,foreground='red',activeforeground='red')
-            c_local_add_command(label = STR('Softlink Marked Files ...'),command=lambda : self.process_files_in_groups_wrapper(SOFTLINK,0),accelerator="Insert",state=any_mark_in_curr_crc_state_and_crc, image = self.ico_empty,compound='left')
+            c_local_add_command(label = STR('Softlink Marked Files ...'),command=lambda : self.process_files_in_groups_wrapper(SOFTLINK,0),accelerator="Insert",state=any_mark_in_curr_group_state_and_group, image = self.ico_empty,compound='left')
             c_local_entryconfig(28,foreground='red',activeforeground='red')
-            c_local_add_command(label = STR('Create *.lnk for Marked Files ...'),command=lambda : self.process_files_in_groups_wrapper(WIN_LNK,0),accelerator="Alt+Shift+Insert",state=anything_tagged_state_win_local_and_crc, image = self.ico_empty,compound='left')
+            c_local_add_command(label = STR('Create *.lnk for Marked Files ...'),command=lambda : self.process_files_in_groups_wrapper(WIN_LNK,0),accelerator="Alt+Shift+Insert",state=anything_tagged_state_win_local_and_group, image = self.ico_empty,compound='left')
             c_local_entryconfig(29,foreground='red',activeforeground='red')
-            c_local_add_command(label = STR('Hardlink Marked Files ...'),command=lambda : self.process_files_in_groups_wrapper(HARDLINK,0),accelerator="Shift+Insert",state=any_mark_in_curr_crc_state_and_crc, image = self.ico_empty,compound='left')
+            c_local_add_command(label = STR('Hardlink Marked Files ...'),command=lambda : self.process_files_in_groups_wrapper(HARDLINK,0),accelerator="Shift+Insert",state=any_mark_in_curr_group_state_and_group, image = self.ico_empty,compound='left')
             c_local_entryconfig(30,foreground='red',activeforeground='red')
 
             pop_add_cascade(label = STR('Local (this group)'),menu = c_local,state=item_actions_state, image = self.ico_empty,compound='left')
@@ -1615,21 +1621,21 @@ class GuiNavigationMixin:
             c_all.add_cascade(label = STR("Unmark on scan path"),             menu = unmark_cascade_path, image = self.ico_empty,compound='left',state = anything_tagged_state)
             c_all.add_separator()
 
-            c_all.add_command(label = STR("Mark biggest files"),             command = lambda : self.mark_all_by_size(self.set_mark,True), image = self.ico_empty,compound='left',state = non_crc_mode_state_mark_all)
-            c_all.add_command(label = STR("Unmark biggest files"),             command = lambda : self.mark_all_by_size(self.unset_mark,True), image = self.ico_empty,compound='left',state =  non_crc_mode_state_unmark_all)
+            c_all.add_command(label = STR("Mark biggest files"),             command = lambda : self.mark_all_by_size(self.set_mark,True), image = self.ico_empty,compound='left',state = non_group_mode_state_mark_all)
+            c_all.add_command(label = STR("Unmark biggest files"),             command = lambda : self.mark_all_by_size(self.unset_mark,True), image = self.ico_empty,compound='left',state =  non_group_mode_state_unmark_all)
             c_all.add_separator()
 
-            c_all.add_command(label = STR("Mark smallest files"),             command = lambda : self.mark_all_by_size(self.set_mark,False), image = self.ico_empty,compound='left',state = non_crc_mode_state_mark_all)
-            c_all.add_command(label = STR("Unmark smallest files"),             command = lambda : self.mark_all_by_size(self.unset_mark,False), image = self.ico_empty,compound='left',state =  non_crc_mode_state_unmark_all)
+            c_all.add_command(label = STR("Mark smallest files"),             command = lambda : self.mark_all_by_size(self.set_mark,False), image = self.ico_empty,compound='left',state = non_group_mode_state_mark_all)
+            c_all.add_command(label = STR("Unmark smallest files"),             command = lambda : self.mark_all_by_size(self.unset_mark,False), image = self.ico_empty,compound='left',state =  non_group_mode_state_unmark_all)
             c_all.add_separator()
 
             c_all.add_command(label = STR('Remove Marked Files ...'),command=lambda : self.process_files_in_groups_wrapper(DELETE,1),accelerator="Ctrl+Delete",state=anything_tagged_state, image = self.ico_empty,compound='left')
             c_all.entryconfig(27,foreground='red',activeforeground='red')
-            c_all.add_command(label = STR('Softlink Marked Files ...'),command=lambda : self.process_files_in_groups_wrapper(SOFTLINK,1),accelerator="Ctrl+Insert",state=anything_tagged_state_and_crc, image = self.ico_empty,compound='left')
+            c_all.add_command(label = STR('Softlink Marked Files ...'),command=lambda : self.process_files_in_groups_wrapper(SOFTLINK,1),accelerator="Ctrl+Insert",state=anything_tagged_state_and_group, image = self.ico_empty,compound='left')
             c_all.entryconfig(28,foreground='red',activeforeground='red')
-            c_all.add_command(label = STR('Create *.lnk for Marked Files ...'),command=lambda : self.process_files_in_groups_wrapper(WIN_LNK,1),accelerator="Ctrl+Alt+Shift+Insert",state=anything_tagged_state_win_and_crc, image = self.ico_empty,compound='left')
+            c_all.add_command(label = STR('Create *.lnk for Marked Files ...'),command=lambda : self.process_files_in_groups_wrapper(WIN_LNK,1),accelerator="Ctrl+Alt+Shift+Insert",state=anything_tagged_state_win_and_group, image = self.ico_empty,compound='left')
             c_all.entryconfig(29,foreground='red',activeforeground='red')
-            c_all.add_command(label = STR('Hardlink Marked Files ...'),command=lambda : self.process_files_in_groups_wrapper(HARDLINK,1),accelerator="Ctrl+Shift+Insert",state=anything_tagged_state_and_crc, image = self.ico_empty,compound='left')
+            c_all.add_command(label = STR('Hardlink Marked Files ...'),command=lambda : self.process_files_in_groups_wrapper(HARDLINK,1),accelerator="Ctrl+Shift+Insert",state=anything_tagged_state_and_group, image = self.ico_empty,compound='left')
             c_all.entryconfig(30,foreground='red',activeforeground='red')
 
             pop_add_cascade(label = STR('All Files'),menu = c_all,state=item_actions_state, image = self.ico_empty,compound='left')
@@ -1649,17 +1655,17 @@ class GuiNavigationMixin:
             c_nav_add_separator()
             c_nav_add_command(label = STR('Go to parent directory')   ,command = self.go_to_parent_dir, accelerator="Backspace",state=parent_dir_state, image = self.ico_empty,compound='left')
             c_nav_add_separator()
-            c_nav_add_command(label = STR('Go to next group')       ,command = lambda : self.goto_next_prev_crc(1),accelerator="Pg Down",state='normal', image = self.ico_empty,compound='left')
-            c_nav_add_command(label = STR('Go to previous group')   ,command = lambda : self.goto_next_prev_crc(-1), accelerator="Pg Up",state='normal', image = self.ico_empty,compound='left')
+            c_nav_add_command(label = STR('Go to next group')       ,command = lambda : self.goto_next_prev_group(1),accelerator="Pg Down",state='normal', image = self.ico_empty,compound='left')
+            c_nav_add_command(label = STR('Go to previous group')   ,command = lambda : self.goto_next_prev_group(-1), accelerator="Pg Up",state='normal', image = self.ico_empty,compound='left')
             c_nav_add_separator()
-            c_nav_add_command(label = STR('Go to first group')       ,command = lambda : self.goto_first_last_crc(0),accelerator="Home",state='normal', image = self.ico_empty,compound='left')
-            c_nav_add_command(label = STR('Go to last group')   ,command = lambda : self.goto_first_last_crc(-1),accelerator="End",state='normal', image = self.ico_empty,compound='left')
+            c_nav_add_command(label = STR('Go to first group')       ,command = lambda : self.goto_first_last_group(0),accelerator="Home",state='normal', image = self.ico_empty,compound='left')
+            c_nav_add_command(label = STR('Go to last group')   ,command = lambda : self.goto_first_last_group(-1),accelerator="End",state='normal', image = self.ico_empty,compound='left')
 
         else:
             dir_actions_state=('disabled','normal')[self.sel_kind in (self.DIR,self.DIRLINK)]
-            dir_actions_state_and_crc=('disabled','normal')[self.sel_kind in (self.DIR,self.DIRLINK) and not self.operation_mode]
+            dir_actions_state_and_group=('disabled','normal')[self.sel_kind in (self.DIR,self.DIRLINK) and not self.operation_mode]
             dir_actions_state_win=('disabled','normal')[(self.sel_kind in (self.DIR,self.DIRLINK)) and windows]
-            dir_actions_state_win_and_crc=('disabled','normal')[(self.sel_kind in (self.DIR,self.DIRLINK)) and windows and not self.operation_mode]
+            dir_actions_state_win_and_group=('disabled','normal')[(self.sel_kind in (self.DIR,self.DIRLINK)) and windows and not self.operation_mode]
 
             c_local = Menu(pop,tearoff=0,bg=self.bg_color)
             c_local_add_command = c_local.add_command
@@ -1687,14 +1693,14 @@ class GuiNavigationMixin:
             c_local_add_separator()
 
             anything_tagged_state=('disabled','normal')[bool(self.current_folder_items_tagged)]
-            anything_tagged_state_and_crc=('disabled','normal')[bool(self.current_folder_items_tagged) and not self.operation_mode]
+            anything_tagged_state_and_group=('disabled','normal')[bool(self.current_folder_items_tagged) and not self.operation_mode]
 
             anything_tagged_state_win=('disabled','normal')[bool(self.current_folder_items_tagged) and windows]
-            anything_tagged_state_win_and_crc=('disabled','normal')[bool(self.current_folder_items_tagged) and windows and not self.operation_mode]
+            anything_tagged_state_win_and_group=('disabled','normal')[bool(self.current_folder_items_tagged) and windows and not self.operation_mode]
 
             c_local_add_command(label = STR('Remove Marked Files ...'),command=lambda : self.process_files_in_folder_wrapper(DELETE,0),accelerator="Delete",state=anything_tagged_state, image = self.ico_empty,compound='left')
-            c_local_add_command(label = STR('Softlink Marked Files ...'),command=lambda : self.process_files_in_folder_wrapper(SOFTLINK,0),accelerator="Insert",state=anything_tagged_state_and_crc, image = self.ico_empty,compound='left')
-            c_local_add_command(label = STR('Create *.lnk for Marked Files ...'),command=lambda : self.process_files_in_folder_wrapper(WIN_LNK,0),accelerator="Alt+Shift+Insert",state=anything_tagged_state_win_and_crc, image = self.ico_empty,compound='left')
+            c_local_add_command(label = STR('Softlink Marked Files ...'),command=lambda : self.process_files_in_folder_wrapper(SOFTLINK,0),accelerator="Insert",state=anything_tagged_state_and_group, image = self.ico_empty,compound='left')
+            c_local_add_command(label = STR('Create *.lnk for Marked Files ...'),command=lambda : self.process_files_in_folder_wrapper(WIN_LNK,0),accelerator="Alt+Shift+Insert",state=anything_tagged_state_win_and_group, image = self.ico_empty,compound='left')
 
             c_local_entryconfig(8,foreground='red',activeforeground='red')
             c_local_entryconfig(9,foreground='red',activeforeground='red')
@@ -1710,8 +1716,8 @@ class GuiNavigationMixin:
             c_sel_sub.add_separator()
 
             c_sel_sub_add_command(label = STR('Remove Marked Files in Subdirectory Tree ...'),command=lambda : self.process_files_in_folder_wrapper(DELETE,True),accelerator="Delete",state=dir_actions_state, image = self.ico_empty,compound='left')
-            c_sel_sub_add_command(label = STR('Softlink Marked Files in Subdirectory Tree ...'),command=lambda : self.process_files_in_folder_wrapper(SOFTLINK,True),accelerator="Insert",state=dir_actions_state_and_crc, image = self.ico_empty,compound='left')
-            c_sel_sub_add_command(label = STR('Create *.lnk for Marked Files in Subdirectory Tree ...'),command=lambda : self.process_files_in_folder_wrapper(WIN_LNK,True),accelerator="Alt+Shift+Insert",state=dir_actions_state_win_and_crc, image = self.ico_empty,compound='left')
+            c_sel_sub_add_command(label = STR('Softlink Marked Files in Subdirectory Tree ...'),command=lambda : self.process_files_in_folder_wrapper(SOFTLINK,True),accelerator="Insert",state=dir_actions_state_and_group, image = self.ico_empty,compound='left')
+            c_sel_sub_add_command(label = STR('Create *.lnk for Marked Files in Subdirectory Tree ...'),command=lambda : self.process_files_in_folder_wrapper(WIN_LNK,True),accelerator="Alt+Shift+Insert",state=dir_actions_state_win_and_group, image = self.ico_empty,compound='left')
 
             c_sel_sub.entryconfig(3,foreground='red',activeforeground='red')
             c_sel_sub.entryconfig(4,foreground='red',activeforeground='red')
@@ -1754,7 +1760,7 @@ class GuiNavigationMixin:
         pop_add_command(label = STR('Show/Update Preview'),  command = self.show_preview, accelerator='F9',image = self.ico_empty,compound='left',state=('disabled','normal')[bool(not self.cfg_get_bool(CFG_KEY_PREVIEW_AUTO_UPDATE) or not self.preview_shown )])
         pop_add_command(label = STR('Hide Preview window'),  command = self.hide_preview, accelerator='F11',image = self.ico_empty,compound='left',state=('disabled','normal')[self.preview_shown])
         pop_add_separator()
-        pop_add_command(label = STR('Copy full path'),command = self.clip_copy_full_path_with_file,accelerator='Ctrl+C',state = 'normal' if (self.sel_kind and self.sel_kind!=self.CRC) else 'disabled', image = self.ico_empty,compound='left')
+        pop_add_command(label = STR('Copy full path'),command = self.clip_copy_full_path_with_file,accelerator='Ctrl+C',state = 'normal' if (self.sel_kind and self.sel_kind!=self.HASH_GROUP) else 'disabled', image = self.ico_empty,compound='left')
         #pop_add_command(label = 'Copy only path',command = self.clip_copy_full,accelerator="C",state = 'normal' if self.sel_item!=None else 'disabled')
         pop_add_separator()
         pop_add_command(label = STR('Find') + ' ...',command = self.finder_wrapper_show,accelerator="F",state = 'normal' if self.sel_item is not None else 'disabled', image = self.ico_empty,compound='left')
@@ -1853,8 +1859,8 @@ class GuiNavigationMixin:
 
         if tree==self.groups_tree:
             if colname in ('path','file','ctime_h') or (self.operation_mode and colname=='size_h'):
-                for crc in self.tree_children[tree]:
-                    self_tree_sort_item(tree,crc,False)
+                for group_id in self.tree_children[tree]:
+                    self_tree_sort_item(tree,group_id,False)
             else:
                 self_tree_sort_item(tree,None,False)
         else:

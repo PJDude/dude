@@ -32,7 +32,7 @@ from re import search
 from signal import signal,SIGINT
 
 from tkinter import Tk,Toplevel,PhotoImage,Menu,PanedWindow,Label,LabelFrame,Frame,StringVar,BooleanVar,IntVar,TclVersion,TkVersion,Menubutton as TkMenubutton
-from tkinter.ttk import Checkbutton,Radiobutton,Treeview,Scrollbar,Button,Entry,Combobox,Scale,Style,Menubutton,Separator
+from tkinter.ttk import Checkbutton,Radiobutton,Treeview,Scrollbar,Button,Entry,Combobox,Scale,Style,Menubutton,Separator,Notebook
 from tkinter.filedialog import askdirectory,asksaveasfilename
 
 if TkVersion<9.0:
@@ -106,7 +106,8 @@ STR=langs.STR
 
 CFG_THEME='theme'
 CFG_KEY_include_hidden = 'include_hidden'
-CFG_KEY_FULL_CRC='show_full_crc'
+CFG_KEY_LOG_SKIPPED='log_skipped'
+CFG_KEY_SHOW_FULL_FILE_HASH='show_full_file_hash'
 CFG_KEY_SHOW_TOOLTIPS_INFO='show_tooltips_info'
 CFG_KEY_SHOW_TOOLTIPS_HELP='show_tooltips_help'
 CFG_KEY_SHOW_SIZE_COLUMN='show_size_column'
@@ -124,7 +125,7 @@ CFG_KEY_EXCLUDE_REGEXP='excluderegexpp'
 CFG_ERASE_EMPTY_DIRS='erase_empty_dirs'
 CFG_ABORT_ON_ERROR='abort_on_error'
 CFG_SEND_TO_TRASH='send_to_trash'
-CFG_CONFIRM_SHOW_CRCSIZE='confirm_show_crcsize'
+CFG_CONFIRM_SHOW_FILE_HASH_SIZE='confirm_show_file_hash_size'
 CFG_CONFIRM_SHOW_LINKSTARGETS='confirm_show_links_targets'
 
 CFG_ALLOW_DELETE_ALL='allow_delete_all'
@@ -159,7 +160,8 @@ CFG_RECENTS = 'recents'
 cfg_defaults={
     CFG_THEME:'Vista' if windows else 'Clam',
     CFG_KEY_include_hidden:False,
-    CFG_KEY_FULL_CRC:False,
+    CFG_KEY_LOG_SKIPPED:False,
+    CFG_KEY_SHOW_FULL_FILE_HASH:False,
     CFG_KEY_SHOW_TOOLTIPS_INFO:True,
     CFG_KEY_SHOW_TOOLTIPS_HELP:True,
     CFG_KEY_SHOW_SIZE_COLUMN:True,
@@ -175,7 +177,7 @@ cfg_defaults={
     CFG_ERASE_EMPTY_DIRS:True,
     CFG_ABORT_ON_ERROR:True,
     CFG_SEND_TO_TRASH:True,
-    CFG_CONFIRM_SHOW_CRCSIZE:False,
+    CFG_CONFIRM_SHOW_FILE_HASH_SIZE:False,
     CFG_CONFIRM_SHOW_LINKSTARGETS:True,
     CFG_ALLOW_DELETE_ALL:False,
     CFG_SKIP_INCORRECT_GROUPS:True,
@@ -587,6 +589,8 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
         langs.set( self.cfg_get(CFG_LANG) )
 
         self.exclude_frames=[]
+        self.exclude_entry_var={}
+        self.exclude_remove_buttons={}
 
         self.paths_to_scan_from_dialog=[]
 
@@ -606,7 +610,7 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
         self.current_folder_items_tagged_discard=self.current_folder_items_tagged.discard
         self.current_folder_items_tagged_add=self.current_folder_items_tagged.add
 
-        self.operation_mode = MODE_CRC
+        self.operation_mode = MODE_HASH
         ####################################################################
         if TkVersion<9.0:
             try:
@@ -754,7 +758,7 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
         self.FILE='4'
         self.SINGLE='5'
         self.SINGLEHARDLINKED='6'
-        self.CRC='C'
+        self.HASH_GROUP='C'
 
         self_main_bind = self_main.bind
 
@@ -905,7 +909,7 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
         self_org_label['instances_h']=STR('Copies')
         self_org_label['ctime_h']=STR('Change Time')
 
-        self_groups_tree["columns"]=('pathnr','path','file','size','size_h','ctime','dev','inode','crc','instances','instances_h','ctime_h','kind')
+        self_groups_tree["columns"]=('pathnr','path','file','size','size_h','ctime','dev','inode','group_id','instances','instances_h','ctime_h','kind')
 
         self_groups_tree_column = self_groups_tree.column
 
@@ -918,7 +922,7 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
 
         self_groups_tree_heading = self_groups_tree.heading
 
-        self_groups_tree_heading('#0',text=STR('CRC/Scan Path'),anchor='w')
+        self_groups_tree_heading('#0',text=STR('File hash/Scan Path'),anchor='w')
         self_groups_tree_heading('path',anchor='w' )
         self_groups_tree_heading('file',anchor='w' )
         self_groups_tree_heading('size_h',anchor='w')
@@ -965,7 +969,7 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
         self.folder_tree_configure = self_folder_tree.configure
         self.folder_tree_delete = self_folder_tree.delete
 
-        self_folder_tree['columns']=('file','dev','inode','kind','crc','size','size_h','ctime','ctime_h','instances','instances_h')
+        self_folder_tree['columns']=('file','dev','inode','kind','group_id','size','size_h','ctime','ctime_h','instances','instances_h')
 
         self_folder_tree_column = self_folder_tree.column
 
@@ -978,7 +982,7 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
 
         self_folder_tree_heading = self_folder_tree.heading
 
-        self_folder_tree_heading('#0',text='CRC',anchor='w')
+        self_folder_tree_heading('#0',text=STR('File hash'),anchor='w')
         self_folder_tree_heading('file',anchor='w')
         self_folder_tree_heading('size_h',anchor='w')
         self_folder_tree_heading('instances_h',anchor='w')
@@ -1018,7 +1022,7 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
 
         self_groups_tree_tag_configure(self.NOTAG,foreground=self.fg_content)
         self_folder_tree_tag_configure(self.NOTAG,foreground=self.fg_content)
-        self_groups_tree_tag_configure(self.CRC, foreground='gray')
+        self_groups_tree_tag_configure(self.HASH_GROUP, foreground='gray')
         self_folder_tree_tag_configure(self.LINK, foreground='darkgray')
         self_folder_tree_tag_configure(self.SINGLEHARDLINKED,foreground='darkgray')
 
@@ -1090,16 +1094,24 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
         #######################################################################
         #scan dialog
 
-        self_scan_dialog = self.scan_dialog=GenericDialog(self_main,self.main_icon_tuple,bg_color,'Scan',pre_show=self.pre_show,post_close=self.post_close)
-
-        self.log_skipped_var=BooleanVar()
-        self.log_skipped_var.set(False)
+        self_scan_dialog = self.scan_dialog=GenericDialog(
+            self_main,
+            self.main_icon_tuple,
+            bg_color,
+            'Scan',
+            pre_show=self.pre_show,
+            post_close=self.post_close,
+            min_height=640,
+        )
 
         self.all_rotations=BooleanVar()
         self.all_rotations.set(rotations)
 
+        self.scan_hidden_var=BooleanVar()
+        self.log_skipped_files_var=BooleanVar()
+
         self.operation_mode_var=IntVar()
-        self.operation_mode_var.set(MODE_SIMILARITY if images else MODE_GPS if igps else MODE_CRC)
+        self.operation_mode_var.set(MODE_SIMILARITY if images else MODE_GPS if igps else MODE_HASH)
 
         self_scan_dialog_area_main = self_scan_dialog.area_main
 
@@ -1111,8 +1123,36 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
                 print("DND2 ERROR:",dnd_e2)
 
         self_scan_dialog_area_main.grid_columnconfigure(0, weight=1)
-        self_scan_dialog_area_main.grid_rowconfigure(0, weight=1)
         self_scan_dialog_area_main.grid_rowconfigure(1, weight=1)
+
+        self.scan_dialog_notebook=Notebook(
+            self_scan_dialog_area_main,
+            style='Dude.Scan.TNotebook',
+        )
+        self.scan_dialog_notebook.grid(
+            row=1,column=0,sticky='news',padx=4,pady=4,columnspan=4
+        )
+        self.scan_targets_page=Frame(self.scan_dialog_notebook,bg=bg_color)
+        self.scan_options_page=Frame(self.scan_dialog_notebook,bg=bg_color)
+        self.scan_dialog_notebook.add(
+            self.scan_targets_page,text=STR('Paths To scan:')
+        )
+        self.scan_dialog_notebook.add(
+            self.scan_options_page,text=STR('Scan options')
+        )
+        self.scan_targets_page.grid_columnconfigure(0,weight=1)
+        self.scan_targets_page.grid_rowconfigure(0,weight=1)
+        self.scan_options_page.grid_columnconfigure(0,weight=1)
+        self.scan_options_page.grid_rowconfigure(1,weight=1)
+
+        if TkVersion<9.0:
+            try:
+                self.scan_targets_page.drop_target_register(DND_FILES)
+                self.scan_targets_page.dnd_bind(
+                    '<<Drop>>',lambda event: self.scan_dialog_drop(event.data)
+                )
+            except Exception as dnd_error:
+                print("DND scan targets error:",dnd_error)
 
         self_scan_dialog_widget_bind = self_scan_dialog.widget.bind
         self_scan_wrapper = self.scan_wrapper
@@ -1125,15 +1165,16 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
         self_scan_dialog_widget_bind('<Alt_L><e>',lambda event : self.exclude_mask_add_dialog())
 
         ##############
-        temp_frame = LabelFrame(self_scan_dialog_area_main,text=STR('Paths To scan:'),borderwidth=2,bg=bg_color,takefocus=False)
-        temp_frame.grid(row=0,column=0,sticky='news',padx=4,pady=4,columnspan=4)
+        temp_frame = LabelFrame(self.scan_targets_page,text='',borderwidth=2,bg=bg_color,takefocus=False)
+        temp_frame.grid(row=0,column=0,sticky='news',padx=4,pady=4)
 
-        sf_par=SFrame(temp_frame,bg=bg_color)
-        sf_par.pack(fill='both',expand=True,side='top')
-        self.paths_frame=sf_par.frame()
+        self.paths_frame=Frame(temp_frame,bg=bg_color,takefocus=False)
+        self.paths_frame.grid(row=0,column=0,sticky='news',padx=2,pady=2)
 
         buttons_fr = Frame(temp_frame,bg=bg_color,takefocus=False)
-        buttons_fr.pack(fill='both',expand=False,side='bottom')
+        buttons_fr.grid(row=1,column=0,sticky='ew')
+        temp_frame.grid_columnconfigure(0,weight=1)
+        temp_frame.grid_rowconfigure(0,weight=1)
 
         Label(buttons_fr,relief='flat',text=STR('Specify manually, or drag and drop here, up to 8 paths to scan'),bg=bg_color,fg='gray').pack(side='right',pady=4,padx=4, fill='x',expand=True)
 
@@ -1157,7 +1198,7 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
         self.widget_tooltip(self.add_path_button,STR("Add path to scan"))
 
         self.paths_frame.grid_columnconfigure(1, weight=1)
-        self.paths_frame.grid_rowconfigure(99, weight=1)
+        self.paths_frame.grid_rowconfigure(self.MAX_PATHS, weight=1)
 
         #####################
         self_paths_to_scan_entry_var = self.paths_to_scan_entry_var={}
@@ -1191,15 +1232,38 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
         ##############
         self.exclude_regexp_scan=BooleanVar()
 
-        temp_frame2 = LabelFrame(self_scan_dialog_area_main,text=STR('Exclude from scan:'),borderwidth=2,bg=bg_color,takefocus=False)
-        temp_frame2.grid(row=1,column=0,sticky='news',padx=4,pady=4,columnspan=4)
+        general_options_frame=LabelFrame(
+            self.scan_options_page,
+            text=STR('General options'),
+            borderwidth=2,
+            bg=bg_color,
+            takefocus=False,
+        )
+        general_options_frame.grid(row=0,column=0,sticky='ew',padx=4,pady=4)
 
-        sf_par2=SFrame(temp_frame2,bg=bg_color)
-        sf_par2.pack(fill='both',expand=True,side='top')
-        self.exclude_frame=sf_par2.frame()
+        Checkbutton(
+            general_options_frame,
+            text=' ' + STR('Include hidden files / folders in scan'),
+            variable=self.scan_hidden_var,
+        ).grid(row=0,column=0,sticky='wens',padx=3,pady=2)
+        log_skipped_check=Checkbutton(
+            general_options_frame,
+            text=' ' + STR('log skipped files'),
+            variable=self.log_skipped_files_var,
+        )
+        log_skipped_check.grid(row=1,column=0,sticky='wens',padx=3,pady=2)
+        self.widget_tooltip(log_skipped_check,STR('TOOLTIP_SKIP'))
+
+        temp_frame2 = LabelFrame(self.scan_options_page,text=STR('Exclude from scan:'),borderwidth=2,bg=bg_color,takefocus=False)
+        temp_frame2.grid(row=1,column=0,sticky='news',padx=4,pady=4)
+        temp_frame2.grid_columnconfigure(0,weight=1)
+        temp_frame2.grid_rowconfigure(0,weight=1)
+
+        self.exclude_frame=Frame(temp_frame2,bg=bg_color,takefocus=False)
+        self.exclude_frame.grid(row=0,column=0,sticky='news',padx=2,pady=2)
 
         buttons_fr2 = Frame(temp_frame2,bg=bg_color,takefocus=False)
-        buttons_fr2.pack(fill='both',expand=False,side='bottom')
+        buttons_fr2.grid(row=1,column=0,sticky='ew')
 
         self.add_exclude_button_dir = Button(buttons_fr2,width=18,image = self_ico['open'],command=self.exclude_mask_add_dir)
         self.add_exclude_button_dir.pack(side='left',pady=4,padx=4)
@@ -1215,7 +1279,6 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
         Checkbutton(buttons_fr2,text=' ' + STR('treat as a regular expression'),variable=self.exclude_regexp_scan,command=self.exclude_regexp_set).pack(side='left',pady=4,padx=4)
 
         self.exclude_frame.grid_columnconfigure(1, weight=1)
-        self.exclude_frame.grid_rowconfigure(99, weight=1)
         ##############
 
         self.file_min_size_check_var = BooleanVar()
@@ -1231,12 +1294,12 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
         self.file_max_size_check_var.set(bool(size_max_str))
 
         operation_mode_frame = LabelFrame(self_scan_dialog_area_main,text=STR('Operation mode'),borderwidth=2,bg=bg_color,takefocus=False)
-        operation_mode_frame.grid(row=3,column=0,sticky='news',padx=4,pady=4,columnspan=4)
+        operation_mode_frame.grid(row=0,column=0,sticky='news',padx=4,pady=4,columnspan=4)
 
-        crc_button = Radiobutton(operation_mode_frame,text='CRC',variable=self.operation_mode_var,value=MODE_CRC,command=self.operation_mode_change )
-        crc_button.grid(row=0,column=0,sticky='news',padx=8,pady=3)
+        hash_button = Radiobutton(operation_mode_frame,text=STR('File hash'),variable=self.operation_mode_var,value=MODE_HASH,command=self.operation_mode_change )
+        hash_button.grid(row=0,column=0,sticky='news',padx=8,pady=3)
 
-        self.widget_tooltip(crc_button,STR('TOOLTIP_CRC'))
+        self.widget_tooltip(hash_button,STR('TOOLTIP_FILE_HASH'))
 
         similarity_button = Radiobutton(operation_mode_frame,text=STR('Images similarity') + '      ',variable=self.operation_mode_var,value=MODE_SIMILARITY,command=self.operation_mode_change )
         similarity_button.grid(row=0,column=1,sticky='news',padx=8,pady=3)
@@ -1250,28 +1313,38 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
 
         operation_mode_frame.grid_columnconfigure( (0,1,2), weight=1, uniform=2)
 
-        temp_frame3a = LabelFrame(self_scan_dialog_area_main,text=STR('File size range'),borderwidth=2,bg=bg_color,takefocus=False)
-        temp_frame3a.grid(row=4,column=0,sticky='news',padx=4,pady=4,columnspan=4)
+        file_size_limits_frame=Frame(general_options_frame,bg=bg_color)
+        file_size_limits_frame.grid(row=2,column=0,sticky='ew',padx=3,pady=4)
+        file_size_limits_frame.grid_columnconfigure((0,1),weight=1,uniform='file_size_limits')
 
-        self.file_min_check = Checkbutton(temp_frame3a, text = STR('Min:') , variable=self.file_min_size_check_var,command=self.use_size_min_change_file)
-        self.file_min_check.grid(row=0,column=0,padx=4,pady=4, sticky='wens')
+        file_min_frame=Frame(file_size_limits_frame,bg=bg_color)
+        file_min_frame.grid(row=0,column=0,sticky='ew')
+        file_min_frame.grid_columnconfigure(1,weight=1)
 
-        self.file_min_Entry = Entry(temp_frame3a, textvariable=self.file_min_size_var,width=10)
+        self.file_min_check = Checkbutton(file_min_frame, text=STR('Min size:'), variable=self.file_min_size_check_var,command=self.use_size_min_change_file)
+        self.file_min_check.grid(row=0,column=0,pady=4,sticky='wens')
+
+        self.file_min_Entry = Entry(file_min_frame, textvariable=self.file_min_size_var,width=10)
         self.file_min_Entry.grid(row=0,column=1,sticky='news',padx=2,pady=2)
 
-        self.file_min_Space = Label(temp_frame3a)
-        self.file_min_Space.grid(row=0,column=2,sticky='news',padx=2,pady=2)
+        file_max_frame=Frame(file_size_limits_frame,bg=bg_color)
+        file_max_frame.grid(row=0,column=1,sticky='ew')
+        file_max_frame.grid_columnconfigure(1,weight=1)
 
-        self.file_max_check = Checkbutton(temp_frame3a, text = STR('Max:') , variable=self.file_max_size_check_var,command=self.use_size_max_change_file)
-        self.file_max_check.grid(row=0,column=3,padx=4,pady=4, sticky='wens')
+        self.file_max_check = Checkbutton(file_max_frame, text=STR('Max size:'), variable=self.file_max_size_check_var,command=self.use_size_max_change_file)
+        self.file_max_check.grid(row=0,column=0,pady=4,sticky='wens')
 
-        self.file_max_Entry = Entry(temp_frame3a, textvariable=self.file_max_size_var,width=10)
-        self.file_max_Entry.grid(row=0,column=4,sticky='news',padx=2,pady=2)
+        self.file_max_Entry = Entry(file_max_frame, textvariable=self.file_max_size_var,width=10)
+        self.file_max_Entry.grid(row=0,column=1,sticky='news',padx=2,pady=2)
 
-        self.file_max_Space = Label(temp_frame3a)
-        self.file_max_Space.grid(row=0,column=5,sticky='news',padx=2,pady=2)
+        size_label_column_width=max(
+            self.file_min_check.winfo_reqwidth(),
+            self.file_max_check.winfo_reqwidth(),
+        )
+        file_min_frame.grid_columnconfigure(0,minsize=size_label_column_width)
+        file_max_frame.grid_columnconfigure(0,minsize=size_label_column_width)
 
-        temp_frame3a.grid_columnconfigure((2,5), weight=1)
+        general_options_frame.grid_columnconfigure(0,weight=1)
 
         size_min_tooltip = STR('TOOLTIP_MIN_SIZE')
         size_max_tooltip = STR('TOOLTIP_MAX_SIZE')
@@ -1282,8 +1355,8 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
         self.widget_tooltip(self.file_max_Entry,size_max_tooltip)
 
 
-        temp_frame3 = LabelFrame(self_scan_dialog_area_main,text=STR('Similarity mode options'),borderwidth=2,bg=bg_color,takefocus=False)
-        temp_frame3.grid(row=5,column=0,sticky='news',padx=4,pady=4,columnspan=4)
+        temp_frame3 = LabelFrame(self.scan_options_page,text=STR('Similarity mode options'),borderwidth=2,bg=bg_color,takefocus=False)
+        temp_frame3.grid(row=3,column=0,sticky='new',padx=4,pady=4)
 
         sf_par3=Frame(temp_frame3,bg=bg_color)
         sf_par3.pack(fill='both',expand=True,side='top')
@@ -1386,11 +1459,6 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
         self.operation_mode_change()
 
         sf_par3.grid_columnconfigure((0,1), weight=1)
-
-        skip_button = Checkbutton(self_scan_dialog_area_main,text=STR('log skipped files'),variable=self.log_skipped_var)
-        skip_button.grid(row=6,column=0,sticky='news',padx=8,pady=3)
-
-        self.widget_tooltip(skip_button,STR('TOOLTIP_SKIP') )
 
         self.scan_button = Button(self_scan_dialog.area_buttons,width=12,text=STR("Scan"),image=self_ico['scan'],compound='left',command=self_scan_wrapper,underline=0)
         self.scan_button.pack(side='right',padx=4,pady=4)
@@ -1642,7 +1710,7 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
         self_REAL_SORT_COLUMN['ctime_h'] = 'ctime'
         self_REAL_SORT_COLUMN['instances_h'] = 'instances'
 
-        #self_folder_tree['columns']=('file','dev','inode','kind','crc','size','size_h','ctime','ctime_h','instances','instances_h')
+        #self_folder_tree['columns']=('file','dev','inode','kind','group_id','size','size_h','ctime','ctime_h','instances','instances_h')
         self.REAL_SORT_COLUMN_INDEX={}
         self_REAL_SORT_COLUMN_INDEX = self.REAL_SORT_COLUMN_INDEX
 
@@ -1936,8 +2004,8 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
 
 
 
-    crc_remove_callback_deque=deque()
-    crc_remove_callback_deque_append=crc_remove_callback_deque.append
+    group_remove_callback_deque=deque()
+    group_remove_callback_deque_append=group_remove_callback_deque.append
 
 
 
@@ -2115,6 +2183,7 @@ if __name__ == "__main__":
         from numpy import __version__ as numpy_version
         from scipy import __version__ as scipy_version
         from sklearn import __version__ as sklearn_version
+        from msgpack import __version__ as msgpack_version
         from zstandard import __version__ as zstandard_version
         from exifread import __version__ as exifread_version
         from imagehash import __version__ as imagehash_version
@@ -2132,6 +2201,7 @@ if __name__ == "__main__":
              "\nnumpy        " + str(numpy_version) + \
              "\nscipy        " + str(scipy_version) + \
              "\nsklearn      " + str(sklearn_version) + \
+             "\nmsgpack      " + str(msgpack_version) + \
              "\nzsatndard    " + str(zstandard_version) + \
              "\nexifread     " + str(exifread_version) + \
              "\nimagehas     " + str(imagehash_version) + \
@@ -2169,14 +2239,14 @@ if __name__ == "__main__":
 
             run_scan_thread.join()
 
-            run_crc_thread=Thread(target=dude_core.crc_calc,daemon=True)
-            run_crc_thread.start()
+            run_hash_thread=Thread(target=dude_core.file_hash_calc,daemon=True)
+            run_hash_thread.start()
 
-            while run_crc_thread.is_alive():
-                print(f'crc_calc...{fnumber(dude_core.info_files_done)}/{fnumber(dude_core.info_total)}                 ',end='\r')
+            while run_hash_thread.is_alive():
+                print(f'file_hash_calc...{fnumber(dude_core.info_files_done)}/{fnumber(dude_core.info_total)}                 ',end='\r')
                 sleep(0.04)
 
-            run_crc_thread.join()
+            run_hash_thread.join()
             print('')
             dude_core.write_csv(p_args.csv[0])
             print('Done')

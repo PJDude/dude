@@ -98,49 +98,135 @@ class DudeCoreFileOpsMixin:
             self.log.error(e)
             return 'Error on hard linking:%s' % e
 
-    def remove_from_data_pool(self,size,crc,index_tuple_list,file_callback=None,crc_callback=None,operation_mode=MODE_CRC):
-        self.log.info('remove_from_data_pool size:%s crc:%s tuples:%s',size,crc,index_tuple_list)
+    def remove_cache_entries(self,dev_inode_set):
+        if not dev_inode_set:
+            return []
+
+        dev_to_inodes={}
+        for dev,inode in dev_inode_set:
+            dev_to_inodes.setdefault(dev,set()).add(inode)
+
+        errors=[]
+        file_hash_cache_in_memory=getattr(self,'file_hash_cache',None)
+        if isinstance(file_hash_cache_in_memory,dict):
+            for dev,inodes in dev_to_inodes.items():
+                file_hash_cache=file_hash_cache_in_memory.get(dev)
+                if isinstance(file_hash_cache,dict):
+                    for key in list(file_hash_cache):
+                        if isinstance(key,tuple) and key and key[0] in inodes:
+                            del file_hash_cache[key]
+
+        for dev,inodes in dev_to_inodes.items():
+            cache_file=sep.join([self.cache_dir,f'{dev}.dat'])
+            try:
+                with open(cache_file,'rb') as dat_file:
+                    file_hash_cache=decode_file_hash_cache(ZstdDecompressor().decompress(dat_file.read()))
+            except FileNotFoundError:
+                pass
+            except Exception as e:
+                errors.append(f'file hash cache cleanup error for device {dev}: {e}')
+            else:
+                if not isinstance(file_hash_cache,dict):
+                    errors.append(f'file hash cache cleanup error for device {dev}: invalid cache data')
+                else:
+                    keys_to_remove=[key for key in file_hash_cache if isinstance(key,tuple) and key and key[0] in inodes]
+                    if keys_to_remove:
+                        for key in keys_to_remove:
+                            del file_hash_cache[key]
+                        try:
+                            with open(cache_file,'wb') as dat_file:
+                                dat_file.write(ZstdCompressor(level=9,threads=-1).compress(encode_file_hash_cache(file_hash_cache)))
+                        except Exception as e:
+                            errors.append(f'file hash cache cleanup error for device {dev}: {e}')
+
+        def remove_image_cache_entries(images_cache):
+            if not isinstance(images_cache,dict):
+                return False
+
+            cache_changed=False
+            for cache_name in ('hashes','gps','dimensions'):
+                cache_data=images_cache.get(cache_name)
+                if isinstance(cache_data,dict):
+                    keys_to_remove=[
+                        key for key in cache_data
+                        if isinstance(key,tuple) and len(key)>=2 and (key[0],key[1]) in dev_inode_set
+                    ]
+                    for key in keys_to_remove:
+                        del cache_data[key]
+                        cache_changed=True
+            return cache_changed
+
+        images_cache_in_memory=getattr(self,'images_data_cache',None)
+        if isinstance(images_cache_in_memory,dict):
+            remove_image_cache_entries(images_cache_in_memory)
+
+        image_cache_file=sep.join([self.cache_dir,'imagescache.dat'])
+        try:
+            with open(image_cache_file,'rb') as dat_file:
+                images_cache=decode_images_data_cache(ZstdDecompressor().decompress(dat_file.read()))
+        except FileNotFoundError:
+            pass
+        except Exception as e:
+            errors.append(f'Image cache cleanup error: {e}')
+        else:
+            if not isinstance(images_cache,dict):
+                errors.append('Image cache cleanup error: invalid cache data')
+            else:
+                if remove_image_cache_entries(images_cache):
+                    try:
+                        with open(image_cache_file,'wb') as dat_file:
+                            dat_file.write(ZstdCompressor(level=9,threads=-1).compress(encode_images_data_cache(images_cache)))
+                    except Exception as e:
+                        errors.append(f'Image cache cleanup error: {e}')
+
+        for error in errors:
+            self.log.error(error)
+
+        return errors
+
+    def remove_from_data_pool(self,size,group_id,index_tuple_list,file_callback=None,group_callback=None,operation_mode=MODE_HASH):
+        self.log.info('remove_from_data_pool size:%s group_id:%s tuples:%s',size,group_id,index_tuple_list)
 
         if operation_mode in (MODE_SIMILARITY,MODE_GPS):
             self_files_of_images_groups=self.files_of_images_groups
-            if crc in self_files_of_images_groups:
-                for pathnr,path,file,ctime,dev,inode,size_file in list(self_files_of_images_groups[crc]):
+            if group_id in self_files_of_images_groups:
+                for pathnr,path,file,ctime,dev,inode,size_file in list(self_files_of_images_groups[group_id]):
                     for index_tuple in index_tuple_list:
                         try:
-                            self_files_of_images_groups[crc].remove(index_tuple)
-                            file_callback(size_file,crc,index_tuple)
+                            self_files_of_images_groups[group_id].remove(index_tuple)
+                            file_callback(size_file,group_id,index_tuple)
 
                         except Exception as e:
                             self.log.error('  %s',e)
                             self.log.error('  index_tuple: %s',index_tuple)
-                            self.log.error('  self.files_of_images_groups[%s]:%s',crc,self_files_of_images_groups[crc])
+                            self.log.error('  self.files_of_images_groups[%s]:%s',group_id,self_files_of_images_groups[group_id])
                 else:
-                    self.log.warning('remove_from_data_pool - crc already removed')
+                    self.log.warning('remove_from_data_pool - group_id already removed')
 
-                self.check_group_pool_and_prune(crc,crc_callback)
+                self.check_group_pool_and_prune(group_id,group_callback)
             else:
                 self.log.warning('remove_from_data_pool - size already removed')
         else:
-            if size in self.files_of_size_of_crc:
-                if crc in self.files_of_size_of_crc[size]:
+            if size in self.files_of_size_of_hash:
+                if group_id in self.files_of_size_of_hash[size]:
                     for index_tuple in index_tuple_list:
                         try:
-                            self.files_of_size_of_crc[size][crc].remove(index_tuple)
-                            file_callback(size,crc,index_tuple)
+                            self.files_of_size_of_hash[size][group_id].remove(index_tuple)
+                            file_callback(size,group_id,index_tuple)
 
                         except Exception as e:
                             self.log.error('  %s',e)
                             self.log.error('  index_tuple: %s',index_tuple)
-                            self.log.error('  self.files_of_size_of_crc[%s][%s]:%s',size,crc,self.files_of_size_of_crc[size][crc])
+                            self.log.error('  self.files_of_size_of_hash[%s][%s]:%s',size,group_id,self.files_of_size_of_hash[size][group_id])
                 else:
-                    self.log.warning('remove_from_data_pool - crc already removed')
+                    self.log.warning('remove_from_data_pool - group_id already removed')
 
-                self.check_crc_pool_and_prune(size,crc_callback)
+                self.check_hash_pool_and_prune(size,group_callback)
             else:
                 self.log.warning('remove_from_data_pool - size already removed')
 
-    def hide_group_core(self,size,crc,index_tuple_set,file_callback,crc_callback,operation_mode):
-        #print("hide_group_core:",size,crc,index_tuple_set,operation_mode)
+    def hide_group_core(self,size,group_id,index_tuple_set,file_callback,group_callback,operation_mode):
+        #print("hide_group_core:",size,group_id,index_tuple_set,operation_mode)
 
         messages=set()
         messages_add = messages.add
@@ -150,9 +236,9 @@ class DudeCoreFileOpsMixin:
         self_get_full_path_scanned = self.get_full_path_scanned
 
         if operation_mode in (MODE_SIMILARITY,MODE_GPS):
-            pool = self.files_of_images_groups[crc]
+            pool = self.files_of_images_groups[group_id]
         else:
-            pool = self.files_of_size_of_crc[size][crc]
+            pool = self.files_of_size_of_hash[size][group_id]
 
         index_tuples_list_done_append = index_tuples_list_done.append
 
@@ -169,22 +255,23 @@ class DudeCoreFileOpsMixin:
             else:
                 messages_add('%s, hide_group_core - Internal Data Inconsistency:%s / %s' % (operation_mode,full_file_path,str(index_tuple)) )
 
-        self.remove_from_data_pool(size,crc,index_tuples_list_done,file_callback,crc_callback,operation_mode)
+        self.remove_from_data_pool(size,group_id,index_tuples_list_done,file_callback,group_callback,operation_mode)
 
         return messages
 
-    def delete_file_wrapper(self,size,crc,index_tuple_set,to_trash,file_callback,crc_callback,operation_mode=MODE_CRC):
+    def delete_file_wrapper(self,size,group_id,index_tuple_set,to_trash,file_callback,group_callback,operation_mode=MODE_HASH):
         messages=set()
         messages_add = messages.add
 
         index_tuples_list_done=[]
         l_info = self.log.info
         self_get_full_path_scanned = self.get_full_path_scanned
+        cache_entries_to_remove=set()
 
         if operation_mode in (MODE_SIMILARITY,MODE_GPS):
-            pool = self.files_of_images_groups[crc]
+            pool = self.files_of_images_groups[group_id]
         else:
-            pool = self.files_of_size_of_crc[size][crc]
+            pool = self.files_of_size_of_hash[size][group_id]
 
         index_tuples_list_done_append = index_tuples_list_done.append
 
@@ -206,21 +293,25 @@ class DudeCoreFileOpsMixin:
                     messages_add(message)
                 else:
                     index_tuples_list_done_append(index_tuple)
+                    cache_entries_to_remove.add((dev,inode))
             else:
                 messages_add('%s, delete_file_wrapper - Internal Data Inconsistency:%s / %s' % (operation_mode,full_file_path,str(index_tuple)) )
 
-        self.remove_from_data_pool(size,crc,index_tuples_list_done,file_callback,crc_callback,operation_mode)
+        for error in self.remove_cache_entries(cache_entries_to_remove):
+            messages_add(error)
+
+        self.remove_from_data_pool(size,group_id,index_tuples_list_done,file_callback,group_callback,operation_mode)
 
         return messages
 
     def link_wrapper(self,\
-            kind,relative,size,crc,\
-            index_tuple_ref,index_tuple_list,to_trash,file_callback,crc_callback,operation_mode=MODE_CRC):
+            kind,relative,size,group_id,\
+            index_tuple_ref,index_tuple_list,to_trash,file_callback,group_callback,operation_mode=MODE_HASH):
 
         l_info = self.log.info
         delete_command = self.delete_file_to_trash if to_trash else self.delete_file
 
-        l_info('link_wrapper:%s,%s,%s,%s,%s,%s',kind,relative,size,crc,index_tuple_ref,index_tuple_list)
+        l_info('link_wrapper:%s,%s,%s,%s,%s,%s',kind,relative,size,group_id,index_tuple_ref,index_tuple_list)
 
         (path_nr_keep,path_keep,file_keep,ctime_keep,dev_keep,inode_keep)=index_tuple_ref
 
@@ -228,9 +319,9 @@ class DudeCoreFileOpsMixin:
 
         if operation_mode in (MODE_SIMILARITY,MODE_GPS):
             print('imposible1')
-            pool = self.files_of_images_groups[crc]
+            pool = self.files_of_images_groups[group_id]
         else:
-            pool = self.files_of_size_of_crc[size][crc]
+            pool = self.files_of_size_of_hash[size][group_id]
 
 
         self_rename_file = self.rename_file
@@ -244,6 +335,7 @@ class DudeCoreFileOpsMixin:
 
         res=[]
         tuples_to_remove = set()
+        cache_entries_to_remove=set()
         for index_tuple in index_tuple_list:
             (pathnr,path,file_name,ctime,dev,inode)=index_tuple
             full_file_path=self_get_full_path_scanned(pathnr,path,file_name)
@@ -271,11 +363,13 @@ class DudeCoreFileOpsMixin:
                     break
 
                 tuples_to_remove.add(index_tuple)
+                cache_entries_to_remove.add((dev,inode))
 
                 if kind==HARDLINK:
                     tuples_to_remove.add(index_tuple_ref)
 
-        self.remove_from_data_pool(size,crc,tuples_to_remove,file_callback,crc_callback)
+        res.extend(self.remove_cache_entries(cache_entries_to_remove))
+        self.remove_from_data_pool(size,group_id,tuples_to_remove,file_callback,group_callback)
 
         l_info('link_wrapper done')
 

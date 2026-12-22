@@ -28,44 +28,44 @@
 
 from core_base import *
 
-class DudeCoreCrcMixin:
-    def crc_cache_read(self):
+class DudeCoreHashMixin:
+    def file_hash_cache_read(self):
         self.info='Reading cache ...'
-        self.crc_cache={}
-        self_crc_cache=self.crc_cache
+        self.file_hash_cache={}
+        self_file_hash_cache=self.file_hash_cache
         for dev in self.devs:
-            self_crc_cache_int_dev = self_crc_cache[dev]={}
+            self_file_hash_cache_int_dev = self_file_hash_cache[dev]={}
 
             self.log.info('reading cache:%s:device:%s',self.cache_dir,dev)
             try:
                 with open(sep.join([self.cache_dir,f'{dev}.dat']), "rb") as dat_file:
-                    self.crc_cache[dev] = loads(ZstdDecompressor().decompress(dat_file.read()))
+                    self.file_hash_cache[dev] = decode_file_hash_cache(ZstdDecompressor().decompress(dat_file.read()))
             except Exception as e1:
                 self.log.warning(e1)
             else:
                 self.log.info(f'cache loaded for dev: {dev}')
         self.info=''
 
-    def crc_cache_write(self):
+    def file_hash_cache_write(self):
         self.info='Writing cache ...'
 
         Path(self.cache_dir).mkdir(parents=True,exist_ok=True)
 
-        for (dev,val_dict) in self.crc_cache.items():
+        for (dev,val_dict) in self.file_hash_cache.items():
             try:
                 self.log.info(f'writing cache for dev: {dev}')
                 with open(sep.join([self.cache_dir,f'{dev}.dat']), "wb") as dat_file:
-                    dat_file.write(ZstdCompressor(level=9,threads=-1).compress(dumps(val_dict)))
+                    dat_file.write(ZstdCompressor(level=9,threads=-1).compress(encode_file_hash_cache(val_dict)))
                     self.log.info(f'writing cache for dev: {dev} done.')
             except Exception as e:
                 self.log.error(f'writing cache for dev: {dev} error: {e}.')
 
-        del self.crc_cache
+        del self.file_hash_cache
 
         self.info=''
 
-    def crc_calc(self):
-        self.crc_cache_read()
+    def file_hash_calc(self):
+        self.file_hash_cache_read()
 
         self.scanned_paths=self.paths_to_scan.copy()
 
@@ -86,11 +86,11 @@ class DudeCoreCrcMixin:
 
         start = time()
 
-        crc_core={}
-        self.log.info('creating crc cores')
+        hash_core={}
+        self.log.info('creating hash cores')
         for dev in self.devs:
             self.log.info('...%s',dev)
-            crc_core[dev]=CRCThreadedCalc(self.log)
+            hash_core[dev]=FileHashThreadedCalc(self.log)
 
         scan_results_sizes = list(self_scan_results_by_size)
 
@@ -135,14 +135,14 @@ class DudeCoreCrcMixin:
         self.info="Initializing data structures ..."
         #strange initialization affecting tree order and cleaning time ....
         for size in scan_results_sizes:
-            self.files_of_size_of_crc[size]=defaultdict(set)
+            self.files_of_size_of_hash[size]=defaultdict(set)
 
         sto_by_self_sum_size = 100.0/self.sum_size if self.sum_size else 0.0
         sto_by_self_info_total = 100.0/self.info_total if self.info_total else 0.0
 
         #########################################################################################################
 
-        self.info="Using cached CRC data ..."
+        self.info="Using cached file hash data ..."
         self.log.info('using cache')
 
         for size in best_sizes:
@@ -153,18 +153,18 @@ class DudeCoreCrcMixin:
                 if self.abort_action:
                     break
 
-                self_crc_cache_dev=self.crc_cache[dev]
+                self_file_hash_cache_dev=self.file_hash_cache[dev]
 
                 cache_key=(inode,mtime)
-                self_files_of_size_of_crc_size=self.files_of_size_of_crc[size]
+                self_files_of_size_of_hash_size=self.files_of_size_of_hash[size]
 
-                if cache_key in self_crc_cache_dev:
-                    if crc:=self_crc_cache_dev[cache_key]:
+                if cache_key in self_file_hash_cache_dev:
+                    if file_hash:=self_file_hash_cache_dev[cache_key]:
                         self.info_size_done+=size
                         self.info_files_done+=1
 
                         index_tuple=(pathnr,path,file_name,ctime,dev,inode)
-                        self_files_of_size_of_crc_size[crc].add( index_tuple )
+                        self_files_of_size_of_hash_size[file_hash].add( index_tuple )
 
                         self.info_size_done_perc = sto_by_self_sum_size*self.info_size_done
                         self.info_files_done_perc = sto_by_self_info_total*self.info_files_done
@@ -173,7 +173,7 @@ class DudeCoreCrcMixin:
 
                 fullpath=self.get_full_path_to_scan(pathnr,path,file_name)
 
-                crc_core[dev].data_dict[(size,fullpath)]=(pathnr,path,file_name,mtime,ctime,inode)
+                hash_core[dev].data_dict[(size,fullpath)]=(pathnr,path,file_name,mtime,ctime,inode)
 
         self.info=''
         self.log.info('using cache done.')
@@ -202,33 +202,33 @@ class DudeCoreCrcMixin:
         max_threads = cpu_count()
         self_devs=self.devs
 
-        self_files_of_size_of_crc = self.files_of_size_of_crc
-        self_files_of_size_of_crc_items = self.files_of_size_of_crc_items
+        self_files_of_size_of_hash = self.files_of_size_of_hash
+        self_files_of_size_of_hash_items = self.files_of_size_of_hash_items
 
         while True:
             ########################################################################
             #propagate abort
             if self.abort_action:
                 for dev in self_devs:
-                    if crc_core[dev].thread_is_alive():
-                        crc_core[dev].abort()
+                    if hash_core[dev].thread_is_alive():
+                        hash_core[dev].abort()
 
             # threads starting/finishing
-            alive_threads=len({dev for dev in self_devs if crc_core[dev].thread_is_alive()})
+            alive_threads=len({dev for dev in self_devs if hash_core[dev].thread_is_alive()})
 
             no_thread_started=True
             if thread_pool_need_checking:
                 if alive_threads<max_threads:
                     for dev in self_devs:
-                        crc_core_dev = crc_core[dev]
-                        if not crc_core_dev.started and not crc_core_dev.thread_is_alive():
-                            crc_core_dev.start()
+                        hash_core_dev = hash_core[dev]
+                        if not hash_core_dev.started and not hash_core_dev.thread_is_alive():
+                            hash_core_dev.start()
                             no_thread_started=False
                             break
 
                 all_started=True
                 for dev in self_devs:
-                    if not crc_core[dev].started:
+                    if not hash_core[dev].started:
                         all_started=False
                         break
                 if all_started:
@@ -242,36 +242,36 @@ class DudeCoreCrcMixin:
 
                 #######################################################
                 #sums info
-                self.info_size_done = size_done_cached + sum([crc_core[dev].size_done + crc_core[dev].progress_info for dev in self_devs])
+                self.info_size_done = size_done_cached + sum([hash_core[dev].size_done + hash_core[dev].progress_info for dev in self_devs])
                 self.info_size_done_perc = sto_by_self_sum_size*self.info_size_done
 
-                self.info_files_done = files_done_cached + sum([crc_core[dev].files_done for dev in self_devs])
+                self.info_files_done = files_done_cached + sum([hash_core[dev].files_done for dev in self_devs])
                 self.info_files_done_perc = sto_by_self_info_total*self.info_files_done
 
                 if now-last_time_results_check>2:
                     last_time_results_check=now
 
-                    crc_to_combo=defaultdict(set)
+                    hash_to_combo=defaultdict(set)
 
                     for dev in self_devs:
-                        for (size,fullpath),val in crc_core[dev].data_dict.items():
+                        for (size,fullpath),val in hash_core[dev].data_dict.items():
                             if len(val)==7:
-                                crc_to_combo[val[6]].add( (size,dirname(fullpath)) )
+                                hash_to_combo[val[6]].add( (size,dirname(fullpath)) )
 
-                    for size,size_dict in self_files_of_size_of_crc_items():
-                        for crc,crc_dict in size_dict.items():
-                            for pathnr,path,file_name,_,_,_ in crc_dict:
+                    for size,size_dict in self_files_of_size_of_hash_items():
+                        for file_hash,hash_dict in size_dict.items():
+                            for pathnr,path,file_name,_,_,_ in hash_dict:
                                 dirpath =self.paths_to_scan[pathnr]+path
-                                crc_to_combo[crc].add( (size,dirpath) )
+                                hash_to_combo[file_hash].add( (size,dirpath) )
 
                     temp_info_groups=0
                     temp_info_dupe_space=0
                     temp_info_folders_set=set()
 
-                    for crc,crc_combo in crc_to_combo.items():
-                        if len(crc_combo)>1:
+                    for file_hash,hash_combo in hash_to_combo.items():
+                        if len(hash_combo)>1:
                             temp_info_groups+=1
-                            for size,dirpath in crc_combo:
+                            for size,dirpath in hash_combo:
                                 temp_info_dupe_space+=size
                                 temp_info_folders_set.add(dirpath)
 
@@ -291,38 +291,38 @@ class DudeCoreCrcMixin:
         self.log.info('merging data')
 
         for dev in self_devs:
-            crc_core_dev = crc_core[dev]
-            if crc_core_dev.started:
-                crc_core_dev.join()
+            hash_core_dev = hash_core[dev]
+            if hash_core_dev.started:
+                hash_core_dev.join()
 
-            #for (size,fullpath),val in sorted(crc_core_dev.data_dict.items(), key = lambda x : int(x[0][0]), reverse=True):
-            for (size,fullpath),val in crc_core_dev.data_dict.items():
+            #for (size,fullpath),val in sorted(hash_core_dev.data_dict.items(), key = lambda x : int(x[0][0]), reverse=True):
+            for (size,fullpath),val in hash_core_dev.data_dict.items():
                 if len(val)==7:
-                    pathnr,path,file_name,mtime,ctime,inode,crc=val
-                    self_files_of_size_of_crc[size][crc].add( (pathnr,path,file_name,ctime,dev,inode) )
+                    pathnr,path,file_name,mtime,ctime,inode,file_hash=val
+                    self_files_of_size_of_hash[size][file_hash].add( (pathnr,path,file_name,ctime,dev,inode) )
 
-                    self.crc_cache[dev][(inode,mtime)]=crc
-        del crc_core
+                    self.file_hash_cache[dev][(inode,mtime)]=file_hash
+        del hash_core
         ########################################################################
 
         self.info='Pruning data ...'
         self.log.info('pruning data')
 
-        self_check_crc_pool_and_prune = self.check_crc_pool_and_prune
+        self_check_hash_pool_and_prune = self.check_hash_pool_and_prune
         for size in scan_results_sizes:
-            self_check_crc_pool_and_prune(size)
+            self_check_hash_pool_and_prune(size)
 
-        self.crc_cache_write()
+        self.file_hash_cache_write()
 
         end=time()
         self.log.info('total time = %s',end-start)
 
-        self.calc_crc_min_len()
+        self.calc_hash_min_len()
 
         sys_exit() #thread
 
-    def check_group_files_state(self,size,crc,operation_mode=MODE_CRC):
-        self.log.info('check_group_files_state: %s %s',size,crc)
+    def check_group_files_state(self,size,group_id,operation_mode=MODE_HASH):
+        self.log.info('check_group_files_state: %s %s',size,group_id)
 
         self_get_full_path_to_scan = self.get_full_path_to_scan
 
@@ -333,7 +333,7 @@ class DudeCoreCrcMixin:
         to_remove_dict_count=0
 
         if operation_mode in (MODE_SIMILARITY,MODE_GPS):
-            group=crc
+            group=group_id
             if self.files_of_images_groups[group]:
                 #overwrite size
                 for pathnr,path,file_name,ctime,dev,inode,size in self.files_of_images_groups[group]:
@@ -367,8 +367,8 @@ class DudeCoreCrcMixin:
                 res_problems_count+=1
 
         else:
-            if self.files_of_size_of_crc[size][crc]:
-                for pathnr,path,file_name,ctime,dev,inode in self.files_of_size_of_crc[size][crc]:
+            if self.files_of_size_of_hash[size][group_id]:
+                for pathnr,path,file_name,ctime,dev,inode in self.files_of_size_of_hash[size][group_id]:
                     full_path=self_get_full_path_to_scan(pathnr,path,file_name)
 
                     problem=False
@@ -404,10 +404,10 @@ class DudeCoreCrcMixin:
 
         with open(file_name,'w') as csv_file:
             csv_file_write = csv_file.write
-            csv_file_write('#size,crc,filepath\n#no checking if the path contains a comma\n')
-            for size,crc_dict in self.files_of_size_of_crc_items():
-                for crc,index_tuple_list in crc_dict.items():
-                    csv_file_write('%s,%s,\n' % (size,crc) )
+            csv_file_write('#size,file_hash,filepath\n#no checking if the path contains a comma\n')
+            for size,hash_dict in self.files_of_size_of_hash_items():
+                for file_hash,index_tuple_list in hash_dict.items():
+                    csv_file_write('%s,%s,\n' % (size,file_hash) )
                     for index_tuple in sorted(index_tuple_list,key= lambda x : x[5]):
                         (pathnr,path,file_name,ctime,dev,inode)=index_tuple
                         full_path = self.scanned_paths[pathnr]+path
@@ -415,33 +415,33 @@ class DudeCoreCrcMixin:
                         csv_file_write(',,%s\n' % full_path )
             self.log.info('#######################################################')
 
-    def check_group_pool_and_prune(self,crc,crc_callback=None):
-        if len(self.files_of_images_groups[crc])<2 :
-            del self.files_of_images_groups[crc]
-            if crc_callback:
-                crc_callback(crc)
+    def check_group_pool_and_prune(self,group_id,group_callback=None):
+        if len(self.files_of_images_groups[group_id])<2 :
+            del self.files_of_images_groups[group_id]
+            if group_callback:
+                group_callback(group_id)
 
-    def check_crc_pool_and_prune(self,size,crc_callback=None):
-        if size in self.files_of_size_of_crc:
-            for crc in list(self.files_of_size_of_crc[size]):
-                if len(self.files_of_size_of_crc[size][crc])<2 :
-                    del self.files_of_size_of_crc[size][crc]
-                    if crc_callback:
-                        crc_callback(crc)
+    def check_hash_pool_and_prune(self,size,group_callback=None):
+        if size in self.files_of_size_of_hash:
+            for file_hash in list(self.files_of_size_of_hash[size]):
+                if len(self.files_of_size_of_hash[size][file_hash])<2 :
+                    del self.files_of_size_of_hash[size][file_hash]
+                    if group_callback:
+                        group_callback(file_hash)
 
-            if len(self.files_of_size_of_crc[size])==0 :
-                del self.files_of_size_of_crc[size]
+            if len(self.files_of_size_of_hash[size])==0 :
+                del self.files_of_size_of_hash[size]
 
-    def calc_crc_min_len(self):
-        self.info='CRC min length calculation ...'
-        all_crcs_len=len(all_crcs:={crc for size,size_dict in self.files_of_size_of_crc_items() for crc in size_dict})
+    def calc_hash_min_len(self):
+        self.info='File hash prefix length calculation ...'
+        all_hashes_len=len(all_hashes:={file_hash for size,size_dict in self.files_of_size_of_hash_items() for file_hash in size_dict})
 
         len_temp=4
-        while len({crc[0:len_temp] for crc in all_crcs})!=all_crcs_len:
-            self.info='CRC min length calculation ... (%s)' % len_temp
+        while len({file_hash[0:len_temp] for file_hash in all_hashes})!=all_hashes_len:
+            self.info='File hash prefix length calculation ... (%s)' % len_temp
             len_temp+=1
 
-        self.crc_cut_len=len_temp
+        self.file_hash_cut_len=len_temp
         self.info=''
 
 

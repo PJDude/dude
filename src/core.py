@@ -29,10 +29,10 @@
 from core_base import *
 import core_scan
 import core_images
-import core_crc
+import core_hash
 import core_file_ops
 
-class DudeCore(core_scan.DudeCoreScanMixin, core_images.DudeCoreImageMixin, core_crc.DudeCoreCrcMixin, core_file_ops.DudeCoreFileOpsMixin):
+class DudeCore(core_scan.DudeCoreScanMixin, core_images.DudeCoreImageMixin, core_hash.DudeCoreHashMixin, core_file_ops.DudeCoreFileOpsMixin):
     reg_exp=False
     abort_action=False
     can_abort=True
@@ -45,7 +45,7 @@ class DudeCore(core_scan.DudeCoreScanMixin, core_images.DudeCoreImageMixin, core
     info_size_sum=0
 
     log_skipped=False
-    operation_mode=MODE_CRC
+    operation_mode=MODE_HASH
     sum_size=0
     gps_keys=('GPS GPSLatitudeRef', 'GPS GPSLatitude', 'GPS GPSLongitudeRef', 'GPS GPSLongitude')
     scan_update_info_path_nr=None
@@ -59,10 +59,10 @@ class DudeCore(core_scan.DudeCoreScanMixin, core_images.DudeCoreImageMixin, core
 
     def reset(self):
         self.scan_results_by_size=defaultdict(set)
-        self.files_of_size_of_crc=defaultdict(lambda : defaultdict(set))
-        self.files_of_size_of_crc_items=self.files_of_size_of_crc.items
+        self.files_of_size_of_hash=defaultdict(lambda : defaultdict(set))
+        self.files_of_size_of_hash_items=self.files_of_size_of_hash.items
         self.devs=()
-        self.crc_cut_len=40
+        self.file_hash_cut_len=40
         self.scanned_paths=[]
         self.exclude_list=[]
         self.files_of_images_groups=defaultdict(set)
@@ -71,7 +71,7 @@ class DudeCore(core_scan.DudeCoreScanMixin, core_images.DudeCoreImageMixin, core
         # Mixins resolve shared helpers and settings from this module's globals.
         core_scan.bind_app_globals(globals())
         core_images.bind_app_globals(globals())
-        core_crc.bind_app_globals(globals())
+        core_hash.bind_app_globals(globals())
         core_file_ops.bind_app_globals(globals())
         self.cache_dir=cache_dir
         self.log=log_par
@@ -122,11 +122,11 @@ if __name__ == "__main__":
     scan_thread.join()
 
     if core.sum_size:
-        scan_thread=Thread(target=core.crc_calc,daemon=True)
+        scan_thread=Thread(target=core.file_hash_calc,daemon=True)
         scan_thread.start()
 
         while scan_thread.is_alive():
-            print(f'crc_calc...{fnumber(core.info_files_done)}/{fnumber(core.info_total)}                 ',end='\r')
+            print(f'file_hash_calc...{fnumber(core.info_files_done)}/{fnumber(core.info_total)}                 ',end='\r')
             sleep(0.04)
 
         scan_thread.join()
