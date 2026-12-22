@@ -697,7 +697,6 @@ class GuiDialogsMixin:
             self.show_full_hash = BooleanVar()
             self.show_tooltips_info = BooleanVar()
             self.show_tooltips_help = BooleanVar()
-            self.preview_auto_update = BooleanVar()
             self.auto_mark = BooleanVar()
             self.forget_dialog = BooleanVar()
 
@@ -727,7 +726,6 @@ class GuiDialogsMixin:
                 (self.show_full_hash,CFG_KEY_SHOW_FULL_FILE_HASH),
                 (self.show_tooltips_info,CFG_KEY_SHOW_TOOLTIPS_INFO),
                 (self.show_tooltips_help,CFG_KEY_SHOW_TOOLTIPS_HELP),
-                (self.preview_auto_update,CFG_KEY_PREVIEW_AUTO_UPDATE),
                 (self.auto_mark,CFG_KEY_AUTO_MARK),
                 (self.forget_dialog,CFG_KEY_FORGET_DIALOG),
                 (self.show_full_paths,CFG_KEY_FULL_PATHS),
@@ -799,13 +797,10 @@ class GuiDialogsMixin:
             Checkbutton(label_frame, text = ' ' + STR('Show info tooltips'), variable=self.show_tooltips_info).grid(row=2,column=0,sticky='wens',padx=3,pady=2)
             Checkbutton(label_frame, text = ' ' + STR('Show help tooltips'), variable=self.show_tooltips_help).grid(row=3,column=0,sticky='wens',padx=3,pady=2)
 
-            (preview_auto_update_cb:=Checkbutton(label_frame, text = ' ' + STR('Preview auto update'), variable=self.preview_auto_update)).grid(row=4,column=0,sticky='wens',padx=3,pady=2)
-            self_widget_tooltip(preview_auto_update_cb,STR('TOOLTIP_PAU'))
-
-            (auto_mark_cb:=Checkbutton(label_frame, text = ' ' + STR('Auto-mark behavior'), variable=self.auto_mark)).grid(row=5,column=0,sticky='wens',padx=3,pady=2)
+            (auto_mark_cb:=Checkbutton(label_frame, text = ' ' + STR('Auto-mark behavior'), variable=self.auto_mark)).grid(row=4,column=0,sticky='wens',padx=3,pady=2)
             self_widget_tooltip(auto_mark_cb,STR('TOOLTIP_AMB'))
 
-            (confirm_forget_cb:=Checkbutton(label_frame, text = ' ' + STR('Show group hiding confirmation dialog'), variable=self.forget_dialog)).grid(row=6,column=0,sticky='wens',padx=3,pady=2)
+            (confirm_forget_cb:=Checkbutton(label_frame, text = ' ' + STR('Show group hiding confirmation dialog'), variable=self.forget_dialog)).grid(row=5,column=0,sticky='wens',padx=3,pady=2)
             self_widget_tooltip(confirm_forget_cb,STR('TOOLTIP_GF'))
 
             Checkbutton(
@@ -813,19 +808,19 @@ class GuiDialogsMixin:
                 text=' ' + STR('Show Size column'),
                 variable=self.show_size_column_var,
                 command=self.settings_columns_preview,
-            ).grid(row=7,column=0,sticky='wens',padx=3,pady=2)
+            ).grid(row=6,column=0,sticky='wens',padx=3,pady=2)
             Checkbutton(
                 label_frame,
                 text=' ' + STR('Show Copies column'),
                 variable=self.show_copies_column_var,
                 command=self.settings_columns_preview,
-            ).grid(row=8,column=0,sticky='wens',padx=3,pady=2)
+            ).grid(row=7,column=0,sticky='wens',padx=3,pady=2)
             Checkbutton(
                 label_frame,
                 text=' ' + STR('Show Change Time column'),
                 variable=self.show_change_time_column_var,
                 command=self.settings_columns_preview,
-            ).grid(row=9,column=0,sticky='wens',padx=3,pady=2)
+            ).grid(row=8,column=0,sticky='wens',padx=3,pady=2)
 
             label_frame=LabelFrame(self.settings_dialog.area_main, text=STR("Confirmation dialogs"),borderwidth=2,bg=self.bg_color)
             label_frame.grid(row=row,column=0,sticky='wens',padx=3,pady=3) ; row+=1
@@ -1193,7 +1188,7 @@ class GuiDialogsMixin:
 
             star_request1 = 'If you find my projects useful'
             star_request2 = 'I would be grateful if you could leave a star'
-            app_title_line = f'DUDE (DUplicates DEtector) {VER_TIMESTAMP}'
+            app_title_line = f'DUDE {VER_TIMESTAMP}'
             project_link_label = HOMEPAGE.removeprefix('https://')
             text = (
                 f'{app_title_line}\n{project_link_label}\n\n'
@@ -1420,10 +1415,6 @@ class GuiDialogsMixin:
 
         if self.cfg_get_bool(CFG_KEY_SHOW_TOOLTIPS_INFO)!=self.show_tooltips_info.get():
             self.cfg.set_bool(CFG_KEY_SHOW_TOOLTIPS_INFO,self.show_tooltips_info.get())
-
-        if self.cfg_get_bool(CFG_KEY_PREVIEW_AUTO_UPDATE)!=self.preview_auto_update.get():
-            self.cfg.set_bool(CFG_KEY_PREVIEW_AUTO_UPDATE,self.preview_auto_update.get())
-            self.preview_auto_update_bool = self.cfg_get_bool(CFG_KEY_PREVIEW_AUTO_UPDATE)
 
         if self.cfg_get_bool(CFG_KEY_AUTO_MARK)!=self.auto_mark.get():
             self.cfg.set_bool(CFG_KEY_AUTO_MARK,self.auto_mark.get())

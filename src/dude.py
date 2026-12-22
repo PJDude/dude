@@ -113,7 +113,6 @@ CFG_KEY_SHOW_TOOLTIPS_HELP='show_tooltips_help'
 CFG_KEY_SHOW_SIZE_COLUMN='show_size_column'
 CFG_KEY_SHOW_COPIES_COLUMN='show_copies_column'
 CFG_KEY_SHOW_CHANGE_TIME_COLUMN='show_change_time_column'
-CFG_KEY_PREVIEW_AUTO_UPDATE='preview_auto_update'
 CFG_KEY_AUTO_MARK='auto_mark'
 CFG_KEY_FORGET_DIALOG='forget_dialog'
 CFG_KEY_FULL_PATHS='show_full_paths'
@@ -167,7 +166,6 @@ cfg_defaults={
     CFG_KEY_SHOW_SIZE_COLUMN:True,
     CFG_KEY_SHOW_COPIES_COLUMN:True,
     CFG_KEY_SHOW_CHANGE_TIME_COLUMN:True,
-    CFG_KEY_PREVIEW_AUTO_UPDATE:True,
     CFG_KEY_AUTO_MARK:True,
     CFG_KEY_FORGET_DIALOG:True,
     CFG_KEY_FULL_PATHS:False,
@@ -196,7 +194,7 @@ cfg_defaults={
     CFG_KEY_MARK_STRING_1:'*',
     CFG_KEY_MARK_RE_0:False,
     CFG_KEY_MARK_RE_1:False,
-    CFG_KEY_SHOW_PREVIEW:True,
+    CFG_KEY_SHOW_PREVIEW:False,
     CFG_LANG:'English',
     CFG_RECENTS:''
 }
@@ -624,7 +622,7 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
 
         self.main_config = self.main.config
 
-        self_main.title(f'Dude (DUplicates DEtector) {VER_TIMESTAMP}')
+        self_main.title(f'DUDE {VER_TIMESTAMP}')
         self_main.protocol("WM_DELETE_WINDOW", self.delete_window_wrapper)
         self_main.withdraw()
 
@@ -678,7 +676,6 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
 
         preview_frame_txt=self.preview_frame_txt=Frame(preview)
 
-        preview_bind('F11', lambda event : self.hide_preview() )
         preview_bind('<FocusIn>', lambda event : self.preview_focusin() )
         preview_bind('<Configure>', self.preview_conf)
 
@@ -1498,10 +1495,9 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
                         command=self.unregister_windows_context_menu,
                     )
                 self_file_cascade_add_separator()
-                self_file_cascade_add_command(label = STR('Settings') + ' ...',command=lambda : self.get_settings_dialog().show(), accelerator="F2",image = self_ico['settings'],compound='left')
+                self_file_cascade_add_command(label = STR('Settings') + ' ...',command=lambda : self.get_settings_dialog().show(), accelerator="F12",image = self_ico['settings'],compound='left')
                 self_file_cascade_add_separator()
-                self_file_cascade_add_command(label = STR('Show/Update Preview'),  command = self.show_preview,accelerator='F9',image = self.ico_empty,compound='left',state=('disabled','normal')[bool(not self.cfg_get_bool(CFG_KEY_PREVIEW_AUTO_UPDATE) or not self.preview_shown )])
-                self_file_cascade_add_command(label = STR('Hide Preview window'),  command = self.hide_preview,accelerator='F11',image = self.ico_empty,compound='left',state=('disabled','normal')[self.preview_shown])
+                self_file_cascade_add_command(label = STR('Toggle Preview'), command = self.toggle_preview,accelerator='F9',image = self.ico_empty,compound='left')
                 self_file_cascade_add_separator()
                 self_file_cascade_add_command(label = STR('Remove empty folders in specified directory ...'),command=self.empty_folder_remove_ask,image = self.ico_empty,compound='left')
                 self_file_cascade_add_separator()
@@ -1680,7 +1676,7 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
             'Settings',
             lambda: self.get_settings_dialog().show(),
             side='right',
-            shortcut='F2',
+            shortcut='F12',
         )
         add_toolbar_button(
             'license',
@@ -1775,8 +1771,6 @@ class Gui(gui_dialogs.GuiDialogsMixin, gui_navigation.GuiNavigationMixin, gui_du
         self.main_locked_by_child = None
 
         self_main.deiconify()
-
-        self.preview_auto_update_bool = self.cfg_get_bool(CFG_KEY_PREVIEW_AUTO_UPDATE)
 
         self.paned.update()
         self.paned.sash_place(0,0,self.cfg_get('sash_coord',400,section='geometry'))

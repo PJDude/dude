@@ -835,9 +835,7 @@ class GuiNavigationMixin:
                     elif key=='F8':
                         self.goto_max_group(0,-1 if shift_pressed else 1)
                     elif key=='F9':
-                        self.show_preview()
-                    elif key=='F11':
-                        self.hide_preview()
+                        self.toggle_preview()
                     elif key=='BackSpace':
                         self.go_to_parent_dir()
                     elif key in ('i','I'):
@@ -935,9 +933,9 @@ class GuiNavigationMixin:
                             self.tree_action(alt_pressed)
                     elif key=='F1':
                         self.get_about_dialog().show()
-                    elif key=='F2':
-                        self.get_settings_dialog().show()
                     elif key=='F12':
+                        self.get_settings_dialog().show()
+                    elif key=='F11':
                         if tree==self.groups_tree:
                             self.hide_group()
 
@@ -1094,6 +1092,12 @@ class GuiNavigationMixin:
         self.main.focus_set()
         self.sel_tree.focus_set()
         self.toolbar_refresh()
+
+    def toggle_preview(self):
+        if self.preview_shown:
+            self.hide_preview()
+        else:
+            self.show_preview()
 
     def read_image_now(self,path):
         if self.preview_photo_image_cache:
@@ -1313,26 +1317,25 @@ class GuiNavigationMixin:
     def preview_preload_groups_tree(self,item):
         #print('preview_preload_groups_tree')
 
-        if self.preview_auto_update_bool:
-            if self.preview_photo_image_cache:
-                self_my_next_dict_groups_tree = self.my_next_dict[self.groups_tree]
-                self_my_prev_dict_groups_tree = self.my_prev_dict[self.groups_tree]
+        if self.preview_photo_image_cache:
+            self_my_next_dict_groups_tree = self.my_next_dict[self.groups_tree]
+            self_my_prev_dict_groups_tree = self.my_prev_dict[self.groups_tree]
 
-                self_read_ahead_by_image_cache = self.read_ahead_by_image_cache
+            self_read_ahead_by_image_cache = self.read_ahead_by_image_cache
 
-                path_full = self_read_ahead_by_image_cache(item)
+            path_full = self_read_ahead_by_image_cache(item)
 
-                if path_full:
-                    self.read_image_now(path_full)
+            if path_full:
+                self.read_image_now(path_full)
 
-                prev_item = next_item = item
-                for i in range(self.preview_photo_image_cache.pre_and_next_range):
+            prev_item = next_item = item
+            for i in range(self.preview_photo_image_cache.pre_and_next_range):
 
-                    next_item = self_my_next_dict_groups_tree[next_item]
-                    self_read_ahead_by_image_cache(next_item)
+                next_item = self_my_next_dict_groups_tree[next_item]
+                self_read_ahead_by_image_cache(next_item)
 
-                    prev_item = self_my_prev_dict_groups_tree[prev_item]
-                    self_read_ahead_by_image_cache(prev_item)
+                prev_item = self_my_prev_dict_groups_tree[prev_item]
+                self_read_ahead_by_image_cache(prev_item)
 
         self.schedule_preview_update()
 
@@ -1383,25 +1386,24 @@ class GuiNavigationMixin:
 
     @catched
     def preview_preload_folder_tree(self,item):
-        if self.preview_auto_update_bool:
-            if self.preview_photo_image_cache:
-                self_my_next_dict_folder_tree = self.my_next_dict[self.folder_tree]
-                self_my_prev_dict_folder_tree = self.my_prev_dict[self.folder_tree]
+        if self.preview_photo_image_cache:
+            self_my_next_dict_folder_tree = self.my_next_dict[self.folder_tree]
+            self_my_prev_dict_folder_tree = self.my_prev_dict[self.folder_tree]
 
-                self_read_ahead_by_image_cache = self.read_ahead_by_image_cache
+            self_read_ahead_by_image_cache = self.read_ahead_by_image_cache
 
-                path_full = self_read_ahead_by_image_cache(item,False)
+            path_full = self_read_ahead_by_image_cache(item,False)
 
-                if path_full:
-                    self.read_image_now(path_full)
+            if path_full:
+                self.read_image_now(path_full)
 
-                prev_item = next_item = item
-                for i in range(self.preview_photo_image_cache.pre_and_next_range):
-                    next_item = self_my_next_dict_folder_tree[next_item]
-                    self_read_ahead_by_image_cache(next_item,False)
+            prev_item = next_item = item
+            for i in range(self.preview_photo_image_cache.pre_and_next_range):
+                next_item = self_my_next_dict_folder_tree[next_item]
+                self_read_ahead_by_image_cache(next_item,False)
 
-                    prev_item = self_my_prev_dict_folder_tree[prev_item]
-                    self_read_ahead_by_image_cache(prev_item,False)
+                prev_item = self_my_prev_dict_folder_tree[prev_item]
+                self_read_ahead_by_image_cache(prev_item,False)
 
         self.schedule_preview_update()
 
@@ -1552,7 +1554,7 @@ class GuiNavigationMixin:
             c_local_add_command(label = STR("Unmark smallest files"),             command = lambda : self.mark_in_group_by_size(self.unset_mark,False), image = self.ico_empty,compound='left',state =  non_group_mode_state_unmark_all)
             c_local_add_separator()
 
-            c_local_add_command(label = STR("Hide group"),             command = self.hide_group, image = self.ico_empty,compound='left',accelerator="F12")
+            c_local_add_command(label = STR("Hide group"),             command = self.hide_group, image = self.ico_empty,compound='left',accelerator="F11")
             c_local_add_separator()
 
 
@@ -1755,10 +1757,9 @@ class GuiNavigationMixin:
 
         pop_add_separator()
         pop_add_command(label = STR('Scan') + ' ...',  command = self.scan_dialog_show,accelerator='S',image = self.ico['scan'],compound='left')
-        pop_add_command(label = STR('Settings') + ' ...',  command = lambda : self.get_settings_dialog().show(),accelerator='F2',image = self.ico['settings'],compound='left')
+        pop_add_command(label = STR('Settings') + ' ...',  command = lambda : self.get_settings_dialog().show(),accelerator='F12',image = self.ico['settings'],compound='left')
         pop_add_separator()
-        pop_add_command(label = STR('Show/Update Preview'),  command = self.show_preview, accelerator='F9',image = self.ico_empty,compound='left',state=('disabled','normal')[bool(not self.cfg_get_bool(CFG_KEY_PREVIEW_AUTO_UPDATE) or not self.preview_shown )])
-        pop_add_command(label = STR('Hide Preview window'),  command = self.hide_preview, accelerator='F11',image = self.ico_empty,compound='left',state=('disabled','normal')[self.preview_shown])
+        pop_add_command(label = STR('Toggle Preview'), command = self.toggle_preview, accelerator='F9',image = self.ico_empty,compound='left')
         pop_add_separator()
         pop_add_command(label = STR('Copy full path'),command = self.clip_copy_full_path_with_file,accelerator='Ctrl+C',state = 'normal' if (self.sel_kind and self.sel_kind!=self.HASH_GROUP) else 'disabled', image = self.ico_empty,compound='left')
         #pop_add_command(label = 'Copy only path',command = self.clip_copy_full,accelerator="C",state = 'normal' if self.sel_item!=None else 'disabled')
