@@ -689,9 +689,17 @@ class GuiDialogsMixin:
                 STR('Settings'),
                 pre_show=self.pre_show_settings,
                 post_close=self.post_close,
-                min_height=760,
+                min_height=740,
             )
             self.settings_dialog.command_on_close=self.settings_cancel
+
+            self.settings_scroll_frame=SFrame(
+                self.settings_dialog.area_main,
+                bg=self.bg_color,
+                auto_hide_scrollbar=True,
+            )
+            self.settings_scroll_frame.pack(fill='both',expand=True)
+            settings_content=self.settings_scroll_frame.frame()
 
             self.theme = StringVar()
             self.show_full_hash = BooleanVar()
@@ -752,7 +760,7 @@ class GuiDialogsMixin:
 
             row = 0
 
-            lang_frame = Frame(self.settings_dialog.area_main)
+            lang_frame = Frame(settings_content)
             lang_frame.grid(row=row, column=0, sticky='news',padx=4,pady=4) ; row+=1
 
             Label(lang_frame,text=STR('Language:'),anchor='w').grid(row=0, column=0, sticky='wens',padx=8,pady=4)
@@ -770,7 +778,7 @@ class GuiDialogsMixin:
 
             lang_frame.grid_columnconfigure( 2, weight=1)
 
-            label_frame=LabelFrame(self.settings_dialog.area_main, text=STR("Results display mode"),borderwidth=2,bg=self.bg_color)
+            label_frame=LabelFrame(settings_content, text=STR("Results display mode"),borderwidth=2,bg=self.bg_color)
             label_frame.grid(row=row,column=0,sticky='wens',padx=3,pady=3) ; row+=1
 
             self_widget_tooltip = self.widget_tooltip
@@ -785,7 +793,7 @@ class GuiDialogsMixin:
 
             label_frame.grid_columnconfigure((0,1,2), weight=1)
 
-            label_frame=LabelFrame(self.settings_dialog.area_main, text=STR("Main panels and dialogs"),borderwidth=2,bg=self.bg_color)
+            label_frame=LabelFrame(settings_content, text=STR("Main panels and dialogs"),borderwidth=2,bg=self.bg_color)
             label_frame.grid(row=row,column=0,sticky='wens',padx=3,pady=3) ; row+=1
 
             (cb_1:=Checkbutton(label_frame, text = ' ' + STR('Show full file hash'), variable=self.show_full_hash)).grid(row=0,column=0,sticky='wens',padx=3,pady=2)
@@ -822,7 +830,7 @@ class GuiDialogsMixin:
                 command=self.settings_columns_preview,
             ).grid(row=8,column=0,sticky='wens',padx=3,pady=2)
 
-            label_frame=LabelFrame(self.settings_dialog.area_main, text=STR("Confirmation dialogs"),borderwidth=2,bg=self.bg_color)
+            label_frame=LabelFrame(settings_content, text=STR("Confirmation dialogs"),borderwidth=2,bg=self.bg_color)
             label_frame.grid(row=row,column=0,sticky='wens',padx=3,pady=3) ; row+=1
 
             (cb_3:=Checkbutton(label_frame, text = ' ' + STR('Skip groups with invalid selection'), variable=self.skip_incorrect_groups)).grid(row=0,column=0,sticky='wens',padx=3,pady=2)
@@ -834,7 +842,7 @@ class GuiDialogsMixin:
             Checkbutton(label_frame, text = ' ' + STR('Show soft links targets'), variable=self.confirm_show_links_targets ).grid(row=2,column=0,sticky='wens',padx=3,pady=2)
             Checkbutton(label_frame, text = ' ' + STR('Show file hash/GROUP and size'), variable=self.confirm_show_hash_and_size ).grid(row=3,column=0,sticky='wens',padx=3,pady=2)
 
-            label_frame=LabelFrame(self.settings_dialog.area_main, text=STR("Processing"),borderwidth=2,bg=self.bg_color)
+            label_frame=LabelFrame(settings_content, text=STR("Processing"),borderwidth=2,bg=self.bg_color)
             label_frame.grid(row=row,column=0,sticky='wens',padx=3,pady=3) ; row+=1
 
             Checkbutton(label_frame, text = ' ' + STR('Create relative symbolic links'), variable=self.create_relative_symlinks).grid(row=0,column=0,sticky='wens',padx=3,pady=2)
@@ -844,7 +852,7 @@ class GuiDialogsMixin:
 
             #Checkbutton(fr, text = 'Allow to delete regular files (WARNING!)', variable=self.allow_delete_non_duplicates        ).grid(row=row,column=0,sticky='wens',padx=3,pady=2)
 
-            label_frame=LabelFrame(self.settings_dialog.area_main, text=STR("Opening wrappers"),borderwidth=2,bg=self.bg_color)
+            label_frame=LabelFrame(settings_content, text=STR("Opening wrappers"),borderwidth=2,bg=self.bg_color)
             label_frame.grid(row=row,column=0,sticky='wens',padx=3,pady=3) ; row+=1
 
             Label(label_frame,text=STR('parameters #'),bg=self.bg_color,anchor='n').grid(row=0, column=2,sticky='news')
@@ -862,18 +870,14 @@ class GuiDialogsMixin:
 
             label_frame.grid_columnconfigure(1, weight=1)
 
-            bfr=Frame(self.settings_dialog.area_main,bg=self.bg_color)
-
-            bfr.grid(row=row,column=0) ; row+=1
+            bfr=self.settings_dialog.area_buttons
 
             Button(bfr, text=STR('Set defaults'),width=14, command=self.settings_reset).pack(side='left', anchor='n',padx=5,pady=5)
             Button(bfr, text=STR('OK'), width=14, command=self.settings_ok ).pack(side='left', anchor='n',padx=5,pady=5,fill='both')
             self.cancel_button=Button(bfr, text=STR('Cancel'), width=14 ,command=self.settings_cancel )
             self.cancel_button.pack(side='right', anchor='n',padx=5,pady=5)
 
-            self.settings_dialog.area_main.grid_columnconfigure(0, weight=1)
-
-            self.settings_dialog.area_main.grid_rowconfigure(row, weight=1); row+=1
+            settings_content.grid_columnconfigure(0, weight=1)
 
             self.settings_dialog_created = True
 
